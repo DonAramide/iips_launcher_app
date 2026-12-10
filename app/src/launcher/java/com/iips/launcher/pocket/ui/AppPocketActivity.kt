@@ -157,9 +157,14 @@ class AppPocketActivity : AppCompatActivity() {
                     if (path != null) {
                         val file = File(path)
                         if (file.exists()) {
-                            packageInstallManager.installPackage(file, app.packageName, null)
+                            // Fail-closed: unsigned / hash-only installs are prohibited.
+                            // App Pocket must supply a verified SPEC-04 manifest JWS before install.
                             withContext(Dispatchers.Main) {
-                                Toast.makeText(this@AppPocketActivity, "Initiating Silent Installation...", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    this@AppPocketActivity,
+                                    "Install blocked: signed PDS manifest required",
+                                    Toast.LENGTH_LONG
+                                ).show()
                             }
                         } else {
                             withContext(Dispatchers.Main) {

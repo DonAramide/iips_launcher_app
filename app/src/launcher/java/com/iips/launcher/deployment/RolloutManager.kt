@@ -78,10 +78,10 @@ class RolloutManager @Inject constructor(
                 return@launch
             }
 
-            // For demonstration, we assume command payload has the details
-            val apkUrl = "https://example.com/apk" 
+            // Payload must carry a signed SPEC-04 manifest; hash-only rollouts are forbidden.
+            val apkUrl = "https://example.com/apk"
             val version = "1.1.0"
-            val expectedHash = "sha256..."
+            val manifestJws = "" // fail-closed until command payload supplies signed manifest
             val targetCohorts = listOf("COHORT_PRODUCTION", "TENANT_DEMO")
             val targetPercentage = 10 // 10% rollout
 
@@ -109,20 +109,30 @@ class RolloutManager @Inject constructor(
             )
             deploymentDao.insertDeployment(record)
 
-            // 6. Start execution
-            executeRollout(deploymentId, apkUrl, version, expectedHash)
+            // 6. Start execution (manifest-bound; blank JWS is rejected by the gate)
+            executeRollout(deploymentId, apkUrl, version, manifestJws)
         }
     }
 
-    private suspend fun executeRollout(deploymentId: String, apkUrl: String, version: String, expectedHash: String) {
+    private suspend fun executeRollout(
+        deploymentId: String,
+        apkUrl: String,
+        version: String,
+        manifestJws: String,
+    ) {
         convergenceTracker.updateState(deploymentId, DeploymentConvergenceTracker.DeploymentState.DOWNLOADING)
-        
+
         // Simulating download to a temporary file
-        val tempApk = java.io.File(context.cacheDir, "deployment_\$deploymentId.apk")
-        
-        Log.i(TAG, "Executing staged install for \$version")
-        stagedInstallEngine.executeStagedInstall(deploymentId, tempApk, context.packageName, expectedHash)
-        
+        val tempApk = java.io.File(context.cacheDir, "deployment_$deploymentId.apk")
+
+        Log.i(TAG, "Executing staged install for $version")
+        stagedInstallEngine.executeStagedInstall(
+            deploymentId = deploymentId,
+            apkFile = tempApk,
+            packageName = context.packageName,
+            manifestJws = manifestJws,
+        )
+
         // The actual installation will cause a reboot/launcher restart.
         // The 'VALIDATING' and 'CONVERGED' states will be handled by a startup check.
     }

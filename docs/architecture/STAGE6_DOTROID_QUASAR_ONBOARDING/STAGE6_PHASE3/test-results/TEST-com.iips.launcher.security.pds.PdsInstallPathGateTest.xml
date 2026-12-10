@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.iips.launcher.security.pds.PdsInstallPathGateTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-12-10T20:04:29" hostname="DESKTOP-O90UORM" time="1.105">
+  <properties/>
+  <testcase name="rejects unauthorized package not listed in manifest" classname="com.iips.launcher.security.pds.PdsInstallPathGateTest" time="0.416"/>
+  <testcase name="rejects when archive signer fingerprints are unreadable" classname="com.iips.launcher.security.pds.PdsInstallPathGateTest" time="0.091"/>
+  <testcase name="rejects invalid signature" classname="com.iips.launcher.security.pds.PdsInstallPathGateTest" time="0.049"/>
+  <testcase name="rejects missing manifest — no bypass" classname="com.iips.launcher.security.pds.PdsInstallPathGateTest" time="0.031"/>
+  <testcase name="rejects wrong device binding" classname="com.iips.launcher.security.pds.PdsInstallPathGateTest" time="0.04"/>
+  <testcase name="rejects when APK signer cert does not match manifest pin — GateB1 policy" classname="com.iips.launcher.security.pds.PdsInstallPathGateTest" time="0.05"/>
+  <testcase name="regression — hash-only path cannot authorize without manifest" classname="com.iips.launcher.security.pds.PdsInstallPathGateTest" time="0.037"/>
+  <testcase name="GateB1 LAB signer pin is accepted by trust-pin comparator" classname="com.iips.launcher.security.pds.PdsInstallPathGateTest" time="0.027"/>
+  <testcase name="rejects wrong artifact hash" classname="com.iips.launcher.security.pds.PdsInstallPathGateTest" time="0.052"/>
+  <testcase name="rejects expired manifest" classname="com.iips.launcher.security.pds.PdsInstallPathGateTest" time="0.046"/>
+  <testcase name="install-path integration — PackageInstallManager-shaped flow only proceeds when gate approves" classname="com.iips.launcher.security.pds.PdsInstallPathGateTest" time="0.055"/>
+  <testcase name="rejects archive package mismatch" classname="com.iips.launcher.security.pds.PdsInstallPathGateTest" time="0.054"/>
+  <testcase name="positive install path approves when manifest binds package and sha256" classname="com.iips.launcher.security.pds.PdsInstallPathGateTest" time="0.076"/>
+  <testcase name="rejects wrong organization tenant binding" classname="com.iips.launcher.security.pds.PdsInstallPathGateTest" time="0.072"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

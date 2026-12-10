@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.iips.launcher.security.pds.PdsPhase1CEnrollmentAndManifestTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-10T19:36:17" hostname="DESKTOP-O90UORM" time="0.381">
+  <properties/>
+  <testcase name="software device keys cannot be exported and enrollment state survives restart" classname="com.iips.launcher.security.pds.PdsPhase1CEnrollmentAndManifestTest" time="0.035"/>
+  <testcase name="request signatures bind body hash device id and reject modified bodies" classname="com.iips.launcher.security.pds.PdsPhase1CEnrollmentAndManifestTest" time="0.023"/>
+  <testcase name="matches shared enrollment transcripts key rotation request signatures and 12 manifest vectors" classname="com.iips.launcher.security.pds.PdsPhase1CEnrollmentAndManifestTest" time="0.12"/>
+  <testcase name="coordinator enrolls via challenge response and rejects ANDROID_ID serials and prohibited manifests" classname="com.iips.launcher.security.pds.PdsPhase1CEnrollmentAndManifestTest" time="0.197"/>
+  <testcase name="enrollment identity policy never persists serial as cryptographic identity" classname="com.iips.launcher.security.pds.PdsPhase1CEnrollmentAndManifestTest" time="0.002"/>
+  <testcase name="hardware backing classifier uses KeyInfo across API 26 to 31 and after restart" classname="com.iips.launcher.security.pds.PdsPhase1CEnrollmentAndManifestTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

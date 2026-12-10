@@ -70,6 +70,12 @@ class PdsHttpEnrollmentTransportEnvelopeTest {
             enrollmentToken: String
         ): Response<QuasarApiEnvelope<PdsDeviceIdentityStatusResponse>> = error("unused")
         override suspend fun fetchPolicy(authHeader: String) = error("unused")
+        override suspend fun pollPathACommands(authHeader: String) = error("unused")
+        override suspend fun ackPathACommand(
+            authHeader: String,
+            commandId: String,
+            body: Map<String, Any>
+        ) = error("unused")
         override suspend fun getDevicePolicy(deviceId: String) = error("unused")
         override suspend fun sendHeartbeat(
             authHeader: String,
