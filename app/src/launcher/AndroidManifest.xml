@@ -224,6 +224,22 @@
             android:foregroundServiceType="specialUse"
             tools:ignore="ForegroundServiceType" />
 
+        <!--
+            G5 device request signing for the EMV Engine (com.dotroid.ee) with the enrolled device key.
+            No android:permission: PDS and EE have different release signers and the LAB Pay App shares
+            the EE's debug certificate, so a signature permission would either lock out the EE or admit
+            the Pay App. Every call authenticates the Binder calling UID: exactly com.dotroid.ee with a
+            pinned signing certificate (PDS_EE_SIGNER_SHA256; empty = nobody).
+        -->
+        <service
+            android:name=".security.pds.signing.PdsRequestSigningService"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.iips.dotroid.action.BIND_REQUEST_SIGNING" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".apps.monitoring.PackageMonitorReceiver"
             android:enabled="true"

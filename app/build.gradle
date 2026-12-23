@@ -17,6 +17,14 @@ android {
         versionName "1.0.1"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
+        // G5 request signing: SHA-256 signing-certificate digests of com.dotroid.ee allowed to obtain
+        // device request signatures (comma-separated). Empty rejects every caller.
+        def eeSignerPins = (project.findProperty('dotroid.pds.ee.signer.sha256') ?: '').toString().trim().toLowerCase()
+        if (!eeSignerPins.isEmpty() && !(eeSignerPins ==~ /[0-9a-f]{64}(,[0-9a-f]{64})*/)) {
+            throw new GradleException("dotroid.pds.ee.signer.sha256 must be comma-separated SHA-256 hex digests")
+        }
+        buildConfigField "String", "PDS_EE_SIGNER_SHA256", "\"${eeSignerPins}\""
     }
 
     flavorDimensions "edition"
@@ -85,6 +93,7 @@ android {
     buildFeatures {
         viewBinding true
         buildConfig true
+        aidl true
     }
 }
 

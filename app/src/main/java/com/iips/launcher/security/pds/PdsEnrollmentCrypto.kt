@@ -142,18 +142,39 @@ object PdsEnrollmentCrypto {
         return canonical.toByteArray(StandardCharsets.UTF_8)
     }
 
-    fun buildDeviceRequestSigningBytes(params: DeviceRequestSigningParams): ByteArray {
-        val bodyHashHex = sha256Hex(params.bodyBytes)
+    fun buildDeviceRequestSigningBytes(params: DeviceRequestSigningParams): ByteArray =
+        buildDeviceRequestSigningBytesFromBodyHash(
+            method = params.method,
+            path = params.path,
+            canonicalQuery = params.canonicalQuery,
+            bodySha256Hex = sha256Hex(params.bodyBytes),
+            deviceId = params.deviceId,
+            keyId = params.keyId,
+            timestampSec = params.timestampSec,
+            nonce = params.nonce
+        )
+
+    /** Same transcript when the caller supplies only the body digest (lowercase hex). */
+    fun buildDeviceRequestSigningBytesFromBodyHash(
+        method: String,
+        path: String,
+        canonicalQuery: String,
+        bodySha256Hex: String,
+        deviceId: String,
+        keyId: String,
+        timestampSec: Long,
+        nonce: String
+    ): ByteArray {
         val canonical = listOf(
             REQUEST_SIGNING_VERSION,
-            params.method.trim().uppercase(Locale.ROOT),
-            params.path.trim(),
-            params.canonicalQuery.trim(),
-            bodyHashHex,
-            params.deviceId.trim(),
-            params.keyId.trim(),
-            params.timestampSec.toString(),
-            params.nonce.trim()
+            method.trim().uppercase(Locale.ROOT),
+            path.trim(),
+            canonicalQuery.trim(),
+            bodySha256Hex,
+            deviceId.trim(),
+            keyId.trim(),
+            timestampSec.toString(),
+            nonce.trim()
         ).joinToString("\n")
         return canonical.toByteArray(StandardCharsets.UTF_8)
     }

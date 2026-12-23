@@ -1,0 +1,19 @@
+// Request-signing service hosted by the PDS app (com.iips.dotroid), which owns the enrolled
+// device key `pds_device_key_v1` in its Android Keystore. Only com.dotroid.ee, verified by
+// calling UID and signing certificate, may call it. Keep identical in both repositories.
+package com.iips.dotroid.pds.signing;
+
+import android.os.Bundle;
+
+interface IPdsRequestSigningService {
+    int protocolVersion();
+
+    /** device_id, tenant_id, key_id, key_version, lifecycle_state, public_key_spki_b64, status. */
+    Bundle identityStatus();
+
+    /**
+     * route, method, path, canonical_query, body_sha256_hex, timestamp_sec, nonce in;
+     * status, device_id, key_id, key_version, sig_b64url, public_key_spki_b64 out.
+     */
+    Bundle signCardRequest(in Bundle request);
+}
