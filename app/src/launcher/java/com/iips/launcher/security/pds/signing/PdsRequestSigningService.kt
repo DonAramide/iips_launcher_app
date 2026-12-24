@@ -22,14 +22,22 @@ import java.security.MessageDigest
  */
 class PdsRequestSigningService : Service() {
     private lateinit var core: PdsCardRequestSigningCore
+    private lateinit var binding: PdsEnrollmentBindingCore
     private lateinit var callers: PdsSigningCallerAuthenticator
 
     override fun onCreate() {
         super.onCreate()
         val stateFile = File(filesDir, InstallVerificationEngine.ENROLLMENT_STATE_FILE)
+        val signer = PdsDeviceKeyManager()
+        val enrollment = { PdsEnrollmentStateStore(stateFile).current() }
         core = PdsCardRequestSigningCore(
-            enrollmentState = { PdsEnrollmentStateStore(stateFile).current() },
-            signer = PdsDeviceKeyManager(),
+            enrollmentState = enrollment,
+            signer = signer,
+        )
+        binding = PdsEnrollmentBindingCore(
+            enrollmentState = enrollment,
+            signer = signer,
+            fetcher = PdsQuasarBindingFetcher(BuildConfig.DEFAULT_SERVER_URL),
         )
         callers = PdsSigningCallerAuthenticator(
             PdsSigningCallerAuthenticator.parsePins(BuildConfig.PDS_EE_SIGNER_SHA256),
@@ -80,6 +88,28 @@ class PdsRequestSigningService : Service() {
                     putString(PdsSigningContract.K_DEVICE_ID, result.deviceId)
                     putString(PdsSigningContract.K_KEY_ID, result.keyId)
                     putLong(PdsSigningContract.K_KEY_VERSION, result.keyVersion)
+                    putString(PdsSigningContract.K_SIG, result.signatureB64Url)
+                    putString(PdsSigningContract.K_SPKI, result.publicKeySpkiB64)
+                }
+            }
+        }
+
+        override fun enrollmentBinding(request: Bundle?): Bundle =
+            bindingBundle(request) { nonce -> binding.enrollmentBinding(nonce) }
+
+        override fun terminalAssignment(request: Bundle?): Bundle =
+            bindingBundle(request) { nonce -> binding.terminalAssignment(nonce) }
+
+        private fun bindingBundle(
+            request: Bundle?,
+            call: (String) -> PdsEnrollmentBindingCore.Result,
+        ): Bundle {
+            if (!callerAllowed()) return status(PdsSigningContract.STATUS_CALLER_REJECTED)
+            val nonce = request?.getString(PdsSigningContract.K_NONCE).orEmpty()
+            return when (val result = call(nonce)) {
+                is PdsEnrollmentBindingCore.Result.Refused -> status(result.status)
+                is PdsEnrollmentBindingCore.Result.Bound -> status(PdsSigningContract.STATUS_OK).apply {
+                    result.fields.forEach { (k, v) -> putString(k, v) }
                     putString(PdsSigningContract.K_SIG, result.signatureB64Url)
                     putString(PdsSigningContract.K_SPKI, result.publicKeySpkiB64)
                 }

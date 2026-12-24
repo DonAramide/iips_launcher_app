@@ -16,4 +16,13 @@ interface IPdsRequestSigningService {
      * status, device_id, key_id, key_version, sig_b64url, public_key_spki_b64 out.
      */
     Bundle signCardRequest(in Bundle request);
+
+    /**
+     * Versioned enrollment binding. nonce in; status and binding fields plus PDS signature out.
+     * Protocol version stays 1 so existing identity and signing clients remain compatible.
+     */
+    Bundle enrollmentBinding(in Bundle request);
+
+    /** Authoritative TID/MID assignment for the enrolled device. Same proof model as enrollmentBinding. */
+    Bundle terminalAssignment(in Bundle request);
 }

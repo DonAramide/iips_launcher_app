@@ -153,6 +153,10 @@ class PdsCardRequestSigningCore(
             "icc_create" to setOf("/api/v1/pos/icc-data"),
             "mpos_backup" to setOf("/api/v1/pos/transactionFromMpos"),
             "intellifin_terminal" to setOf("/api/v1/pos/intellifin/prep", "/api/v1/pos/intellifin/callhome"),
+            "card_status" to setOf("/api/v1/pos/card-transaction/status"),
+            "transaction_events" to setOf("/api/v1/pos/transaction-events"),
+            "recovery_discover" to setOf("/api/v1/pos/recovery/discover"),
+            "recovery_status" to setOf("/api/v1/pos/recovery/status"),
         )
         private const val ICC_INVALIDATE_PREFIX = "/api/v1/pos/icc-data/"
         private const val ICC_INVALIDATE_SUFFIX = "/invalidate"

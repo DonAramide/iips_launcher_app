@@ -186,7 +186,7 @@ class PdsCardRequestSigningCoreTest {
     }
 
     @Test
-    fun allowsEverySevenG5CardPath() {
+    fun allowsEveryG5CardAndReadPath() {
         val allowed = listOf(
             "card_transaction" to "/api/v1/pos/card-transaction",
             "iso_exchange" to "/api/v1/pos/iso8583/exchange",
@@ -195,6 +195,10 @@ class PdsCardRequestSigningCoreTest {
             "mpos_backup" to "/api/v1/pos/transactionFromMpos",
             "intellifin_terminal" to "/api/v1/pos/intellifin/prep",
             "intellifin_terminal" to "/api/v1/pos/intellifin/callhome",
+            "card_status" to "/api/v1/pos/card-transaction/status",
+            "transaction_events" to "/api/v1/pos/transaction-events",
+            "recovery_discover" to "/api/v1/pos/recovery/discover",
+            "recovery_status" to "/api/v1/pos/recovery/status",
         )
         for ((route, path) in allowed) assertTrue(path, PdsCardRequestSigningCore.pathAllowed(route, path))
     }
