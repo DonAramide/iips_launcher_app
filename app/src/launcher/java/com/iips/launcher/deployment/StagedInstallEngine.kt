@@ -45,14 +45,14 @@ class StagedInstallEngine @Inject constructor(
                 convergenceTracker.recordFailure(deploymentId, "Verification failed: signed manifest required")
                 return
             }
-            val isValid = verificationEngine.validateManifestBoundApk(
+            val approval = verificationEngine.authorizeManifestBoundApk(
                 apkFile = apkFile,
                 expectedPackage = packageName,
                 manifestJws = manifestJws,
                 expectedVendor = expectedVendor,
                 nowEpochSeconds = nowEpochSeconds,
             )
-            if (!isValid) {
+            if (approval == null) {
                 convergenceTracker.recordFailure(deploymentId, "Verification failed: manifest-bound APK validation failed")
                 return
             }
@@ -60,7 +60,7 @@ class StagedInstallEngine @Inject constructor(
             checkpointManager.createCheckpoint(deploymentId)
 
             convergenceTracker.updateState(deploymentId, DeploymentConvergenceTracker.DeploymentState.INSTALLING)
-            silentInstallEngine.installSilently(apkFile, packageName)
+            silentInstallEngine.installSilently(apkFile, packageName, approval)
         } catch (e: Exception) {
             Log.e(TAG, "Staged install failed", e)
             convergenceTracker.recordFailure(deploymentId, e.message ?: "Unknown error")

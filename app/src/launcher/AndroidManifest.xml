@@ -59,7 +59,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Dotroid"
-        android:testOnly="true"
+        android:testOnly="${dotroidTestOnly}"
         tools:targetApi="31">
         
         <!-- Main Launcher Activity - Set as Home Screen -->

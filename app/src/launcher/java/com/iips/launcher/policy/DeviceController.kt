@@ -177,10 +177,11 @@ object DeviceController {
         }
     }
 
+    /**
+     * Hide system status/nav chrome so the launcher taskbar can sit on the physical bottom.
+     * Safe without Device Owner (sticky immersive); kiosk lockdown still gated elsewhere.
+     */
     fun enableImmersiveMode(activity: Activity) {
-        if (!isKioskSecurityReady(activity)) {
-            return
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
             val flags = (
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -191,6 +192,13 @@ object DeviceController {
                     or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             )
             activity.window.decorView.systemUiVisibility = flags
+            activity.window.decorView.setOnSystemUiVisibilityChangeListener { visibility ->
+                if (visibility and View.SYSTEM_UI_FLAG_FULLSCREEN == 0) {
+                    activity.window.decorView.post {
+                        activity.window.decorView.systemUiVisibility = flags
+                    }
+                }
+            }
         }
     }
 

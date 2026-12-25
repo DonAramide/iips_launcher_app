@@ -23,6 +23,9 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.material.textfield.TextInputEditText
 import com.iips.launcher.R
 import com.iips.launcher.network.DeviceEnrollmentManager
+import com.iips.launcher.network.ConfigService
+import com.iips.launcher.network.models.InstituteTerminalRegistrationRequest
+import com.iips.launcher.security.SecurityUtils
 import com.iips.launcher.storage.SecurePreferences
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +41,9 @@ class OnboardingActivity : AppCompatActivity() {
 
     @Inject
     lateinit var enrollmentManager: DeviceEnrollmentManager
+
+    @Inject
+    lateinit var configService: ConfigService
 
     // ── QR Scanner ───────────────────────────────────────────────────────────
 
@@ -197,11 +203,16 @@ class OnboardingActivity : AppCompatActivity() {
 
             // Do NOT call viewFlipper.showNext() yet. 
             // Stay on this screen while we verify the token.
-            startRegistrationProcess(enrollmentToken, btnContinue, agentCode)
+            startRegistrationProcess(enrollmentToken, btnContinue, agentCode, businessName)
         }
     }
 
-    private fun startRegistrationProcess(enrollmentToken: String? = null, actionButton: Button? = null, agentCode: String? = null) {
+    private fun startRegistrationProcess(
+        enrollmentToken: String? = null,
+        actionButton: Button? = null,
+        agentCode: String? = null,
+        businessName: String? = null
+    ) {
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.Main) {
@@ -211,7 +222,26 @@ class OnboardingActivity : AppCompatActivity() {
                 
                 requestLocationPermission()
                 
-                val success = enrollmentManager.enrollIfNeeded(enrollmentToken, agentCode)
+                val pdsToken = if (enrollmentToken?.startsWith("dotroid_register_") == true) {
+                    val response = configService.registerInstituteTerminal(
+                        InstituteTerminalRegistrationRequest(
+                            enrollmentToken,
+                            requireNotNull(businessName),
+                            SecurityUtils.getHardwareSerialNumberWithRetry(this@OnboardingActivity).orEmpty(),
+                            android.os.Build.MODEL
+                        )
+                    )
+                    val registration = response.body()?.data
+                    if (!response.isSuccessful || registration == null) {
+                        throw IllegalStateException("Institute registration failed (HTTP ${response.code()})")
+                    }
+                    SecurePreferences.setTenantId(this@OnboardingActivity, registration.tenantId)
+                    SecurePreferences.setEnrollmentToken(this@OnboardingActivity, registration.enrollmentToken)
+                    registration.enrollmentToken
+                } else {
+                    enrollmentToken
+                }
+                val success = enrollmentManager.enrollIfNeeded(pdsToken, agentCode)
                 
                 if (success) {
                     withContext(Dispatchers.Main) {

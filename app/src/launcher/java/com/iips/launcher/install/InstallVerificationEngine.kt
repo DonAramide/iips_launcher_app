@@ -56,9 +56,20 @@ class InstallVerificationEngine @Inject constructor(
         manifestJws: String?,
         expectedVendor: String? = null,
         nowEpochSeconds: Long = System.currentTimeMillis() / 1000L,
-    ): Boolean {
+    ): Boolean = authorizeManifestBoundApk(
+        apkFile, expectedPackage, manifestJws, expectedVendor, nowEpochSeconds,
+    ) != null
+
+    fun authorizeManifestBoundApk(
+        apkFile: File,
+        expectedPackage: String,
+        manifestJws: String?,
+        expectedVendor: String?,
+        nowEpochSeconds: Long,
+    ): PdsInstallPathGate.Approved? {
         Log.d(TAG, "Manifest-bound validation for $expectedPackage")
-        val archivePackage = readArchivePackageName(apkFile)
+        val archiveInfo = readArchiveInfo(apkFile)
+        val archivePackage = archiveInfo?.packageName
         val archiveSigners = readArchiveSignerCertSha256Hex(apkFile)
         val outcome = resolveGate().authorizeInstall(
             apkFile = apkFile,
@@ -68,20 +79,24 @@ class InstallVerificationEngine @Inject constructor(
             nowEpochSeconds = nowEpochSeconds,
             archivePackageName = archivePackage,
             actualSignerCertSha256Hex = archiveSigners,
+            archiveVersionCode = archiveInfo?.let {
+                @Suppress("DEPRECATION")
+                if (android.os.Build.VERSION.SDK_INT >= 28) it.longVersionCode else it.versionCode.toLong()
+            },
         )
         if (!outcome.approved) {
             Log.e(
                 TAG,
                 "Install rejected code=${outcome.failureCode} reason=${outcome.failureReason}",
             )
-            return false
+            return null
         }
         Log.i(
             TAG,
             "Install authorized package=$expectedPackage role=${outcome.approvedResult?.binding?.role} " +
                 "manifest=${outcome.approvedResult?.claims?.manifestId}",
         )
-        return true
+        return outcome.approvedResult
     }
 
     /**
@@ -106,9 +121,9 @@ class InstallVerificationEngine @Inject constructor(
         return buildDefaultGate(context)
     }
 
-    private fun readArchivePackageName(apkFile: File): String? {
+    private fun readArchiveInfo(apkFile: File): android.content.pm.PackageInfo? {
         return try {
-            context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)?.packageName
+            context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse APK archive info", e)
             null
@@ -167,7 +182,11 @@ class InstallVerificationEngine @Inject constructor(
 
         fun buildDefaultGate(context: Context): PdsInstallPathGate {
             val stateStore = PdsEnrollmentStateStore(File(context.filesDir, ENROLLMENT_STATE_FILE))
-            val verifier = PdsManifestVerifier()
+            val verifier = if (com.iips.launcher.BuildConfig.HOSTED_STAGING) {
+                com.iips.launcher.security.pds.HostedTrust.manifestVerifier(context)
+            } else {
+                PdsManifestVerifier()
+            }
             val coordinator = PdsEnrollmentCoordinator(
                 signer = InstallPathUnusedSigner,
                 provisioner = InstallPathUnusedProvisioner,

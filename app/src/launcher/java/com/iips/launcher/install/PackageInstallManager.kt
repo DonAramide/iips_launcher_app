@@ -45,21 +45,21 @@ class PackageInstallManager @Inject constructor(
             return InstallAttemptResult(false, "Manifest required")
         }
 
-        if (!verificationEngine.validateManifestBoundApk(
-                apkFile = apkFile,
-                expectedPackage = packageName,
-                manifestJws = manifestJws,
-                expectedVendor = expectedVendor,
-                nowEpochSeconds = nowEpochSeconds,
-            )
-        ) {
+        val approval = verificationEngine.authorizeManifestBoundApk(
+            apkFile = apkFile,
+            expectedPackage = packageName,
+            manifestJws = manifestJws,
+            expectedVendor = expectedVendor,
+            nowEpochSeconds = nowEpochSeconds,
+        )
+        if (approval == null) {
             Log.e(TAG, "Manifest-bound validation failed for $packageName. Aborting install.")
             rollbackManager.handleFailure(packageName, -1, "Manifest verification failed")
             return InstallAttemptResult(false, "Manifest verification failed")
         }
 
         return try {
-            silentInstallEngine.installSilently(apkFile, packageName)
+            silentInstallEngine.installSilently(apkFile, packageName, approval)
             InstallAttemptResult(true)
         } catch (e: Exception) {
             Log.e(TAG, "Silent install initiation failed", e)

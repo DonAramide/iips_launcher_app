@@ -39,10 +39,8 @@
         <item name="textInputStyle">@style/Widget.Dotroid.TextInputLayout</item>
     </style>
 
-    <!-- Full Screen Theme for Launcher -->
-    <style name="Theme.Dotroid.FullScreen" parent="Theme.Dotroid">
-        <item name="android:windowNoTitle">true</item>
-        <item name="android:windowActionBar">false</item>
+    <!-- Full Screen Theme for Launcher (NoActionBar — ActionBar was showing "Dotroid" on home) -->
+    <style name="Theme.Dotroid.FullScreen" parent="Theme.Dotroid.NoActionBar">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:windowBackground">@color/background</item>

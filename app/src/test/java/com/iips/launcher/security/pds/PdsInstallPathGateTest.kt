@@ -544,6 +544,63 @@ class PdsInstallPathGateTest {
         }
     }
 
+    private fun claimsWithAppPocket(apps: List<Map<String, Any?>>) = PdsManifestVerifier.CanonicalManifestClaims(
+        alg = "ES256",
+        allowedCommandCapabilities = emptyList(),
+        allowedDeviceCapabilities = emptyList(),
+        approvedEeVersion = null,
+        approvedPdsVersion = mapOf(
+            "package_name" to "com.iips.dotroid",
+            "apk_sha256" to "a".repeat(64),
+            "signer_cert_sha256" to listOf("b".repeat(64)),
+        ),
+        approvedVendorAdapter = null,
+        configurationRefs = emptyMap(),
+        deviceId = "d",
+        deviceIdentityRef = "r",
+        expiresAt = "2026-12-21T00:00:00Z",
+        institutionConfigRef = "cfg://x",
+        issuedAt = "2026-12-20T00:00:00Z",
+        keyId = "mfs-k",
+        keySetVersion = 1L,
+        manifestId = "mfs-doc-x",
+        manifestVersion = 1L,
+        protocolVersion = 1L,
+        tenantId = "t",
+        terminalAssignmentRef = null,
+        approvedAppPocketApps = apps,
+    )
+
+    @Test
+    fun `App Pocket entry resolves with its own role and exact version`() {
+        val claims = claimsWithAppPocket(
+            listOf(
+                mapOf(
+                    "package_name" to "com.iips.dotroid.lab.sacrificial",
+                    "version_code" to 1L,
+                    "apk_sha256" to "C".repeat(64),
+                    "signer_cert_sha256" to listOf("D".repeat(64)),
+                ),
+            ),
+        )
+        val binding = PdsInstallPathGate.resolveAuthorizedArtifact(claims, "com.iips.dotroid.lab.sacrificial")
+        assertNotNull(binding)
+        assertEquals(PdsManifestVerifier.APP_POCKET_APPS_KEY, binding!!.role)
+        assertEquals(1L, binding.versionCode)
+        assertEquals("c".repeat(64), binding.apkSha256Hex)
+        assertEquals(listOf("d".repeat(64)), binding.signerCertSha256)
+
+        val pds = PdsInstallPathGate.resolveAuthorizedArtifact(claims, "com.iips.dotroid")
+        assertEquals("approved_pds_version", pds!!.role)
+        assertEquals(null, pds.versionCode)
+    }
+
+    @Test
+    fun `App Pocket entries do not authorize unlisted packages`() {
+        val claims = claimsWithAppPocket(emptyList())
+        assertEquals(null, PdsInstallPathGate.resolveAuthorizedArtifact(claims, "com.iips.dotroid.lab.sacrificial"))
+    }
+
     @Test
     fun `GateB1 LAB signer pin is accepted by trust-pin comparator`() {
         val gatePins = listOf(labGateB1SignerPin)

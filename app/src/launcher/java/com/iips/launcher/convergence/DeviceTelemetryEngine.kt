@@ -96,7 +96,8 @@ class DeviceTelemetryEngine @Inject constructor(
                     "jvmMemoryUsedMegabytes" to (payload.memoryTotalMb - payload.memoryAvailableMb).toDouble(),
                     "freeStorageMegabytes" to payload.storageAvailableMb.toDouble(),
                     "activeNetworkType" to payload.networkType,
-                    "signalStrengthDbm" to -50
+                    // Gate F: do not fabricate RF measurements. Omit until a real sensor source exists.
+                    "signalStrengthDbm" to null
                 ),
                 "activeStateFlags" to listOfNotNull(
                     if (payload.isKioskLocked) "KIOSK_MODE_LOCKED" else null,

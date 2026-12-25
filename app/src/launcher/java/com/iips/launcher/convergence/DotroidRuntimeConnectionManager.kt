@@ -327,11 +327,9 @@ class DotroidRuntimeConnectionManager @Inject constructor(
             val deviceId = SecurePreferences.getDeviceId(context) ?: return false
             val tenantId = SecurePreferences.getTenantId(context) ?: "default"
             
-            val locationInfo = fetchCurrentLocationForFallback()
             val batteryInfo = com.iips.launcher.core.HardwareProvider.getBatteryInfo(context)
             val networkInfo = com.iips.launcher.core.HardwareProvider.getNetworkInfo(context)
             val simInfo = com.iips.launcher.core.HardwareProvider.getSimInfo(context)
-            val simDetailsList = com.iips.launcher.core.HardwareProvider.getSimDetails(context)
 
             val request = HeartbeatRequest(
                 deviceId = deviceId,
@@ -341,25 +339,21 @@ class DotroidRuntimeConnectionManager @Inject constructor(
                 isCharging = batteryInfo.charging,
                 networkStatus = if (networkInfo.isConnected) networkInfo.type else "offline",
                 uptime = com.iips.launcher.core.HardwareProvider.getUptimeSeconds(),
-                location = locationInfo,
+                // Gate F: routine fleet plane — no GPS; no IMSI/ICCID/phone.
+                location = null,
                 deviceTime = System.currentTimeMillis(),
                 isSimPresent = simInfo.isPresent,
                 simOperator = simInfo.simOperator,
                 simNetworkType = simInfo.simNetworkType,
-                simDetails = simDetailsList,
-                serialNumber = com.iips.launcher.security.SecurityUtils.getSerialNumber(context)
+                simDetails = emptyList(),
+                serialNumber = com.iips.launcher.security.SecurityUtils.getSerialNumber(context),
+                storageFreePercent = com.iips.launcher.core.HardwareProvider.getStorageFreePercent(context),
+                ramFreePercent = com.iips.launcher.core.HardwareProvider.getRamFreePercent(context),
+                cpuFreePercent = com.iips.launcher.core.HardwareProvider.getCpuFreePercent(),
             )
-
-            val timestamp = (System.currentTimeMillis() / 1000).toString()
-            val nonce = java.util.UUID.randomUUID().toString()
-            val requestJson = gson.toJson(request)
-            val signature = telemetryHmacSigner.signPayload(requestJson, token, timestamp, nonce)
 
             val response = configService.sendHeartbeat(
                 authHeader = "Bearer $token",
-                signature = signature,
-                timestamp = timestamp,
-                nonce = nonce,
                 request = request
             )
 

@@ -63,7 +63,7 @@ class MdmCommandHandler @Inject constructor(
 
         // Step 2: Mandatory fail-closed ES256 signature + authorization + persistent replay check
         val assignedDeviceId = SecurePreferences.getDeviceId(context)
-        val assignedTenantId = SecurePreferences.getTenantId(context)
+        val assignedTenantId = SecurePreferences.resolveCommandTenantId(context)
         val deviceState = SecurePreferences.getDeviceState(context)
         val isEnrolled = !assignedDeviceId.isNullOrBlank() && !SecurePreferences.getDeviceToken(context).isNullOrBlank()
 
@@ -153,8 +153,13 @@ class MdmCommandHandler @Inject constructor(
                     CommandAcknowledgement(command.id, "SUCCESS")
                 }
                 "ENTERPRISE_ROLLOUT" -> {
-                    rolloutManager.handleRolloutCommand(command)
-                    CommandAcknowledgement(command.id, "SUCCESS", message = "Rollout initiated")
+                    val verified = gateDecision.claims
+                    if (verified?.type == "ENTERPRISE_ROLLOUT" && verified.commandId == command.id) {
+                        rolloutManager.handleRolloutCommand(verified)
+                        CommandAcknowledgement(command.id, "SUCCESS", message = "Rollout initiated")
+                    } else {
+                        CommandAcknowledgement(command.id, "FAILED", message = "Signed rollout command mismatch")
+                    }
                 }
                 else -> {
                     CommandAcknowledgement(command.id, "FAILED", message = "Unknown command type", errorCode = "ERR_UNKNOWN_TYPE")

@@ -56,12 +56,40 @@ data class HeartbeatRequest(
     @SerializedName("sim_operator") val simOperator: String,
     @SerializedName("sim_network_type") val simNetworkType: String,
     @SerializedName("sim_details") val simDetails: List<com.iips.launcher.core.SimDetail>,
-    @SerializedName("serial_number") val serialNumber: String? = null
+    @SerializedName("serial_number") val serialNumber: String? = null,
+    @SerializedName("storage_free_percent") val storageFreePercent: Int? = null,
+    @SerializedName("ram_free_percent") val ramFreePercent: Int? = null,
+    @SerializedName("cpu_free_percent") val cpuFreePercent: Int? = null,
 )
 
 data class LocationInfo(
     @SerializedName("lat") val lat: Double,
     @SerializedName("lng") val lng: Double
+)
+
+/** Gate F — POST /device/heartbeat/batch body. */
+data class HeartbeatBatchRequest(
+    @SerializedName("items") val items: List<HeartbeatRequest>
+)
+
+data class HeartbeatBatchItemResult(
+    @SerializedName("index") val index: Int,
+    @SerializedName("telemetry_seq") val telemetrySeq: Long? = null,
+    @SerializedName("status") val status: String,
+    @SerializedName("http_status") val httpStatus: Int,
+    @SerializedName("error_code") val errorCode: String? = null,
+)
+
+data class HeartbeatBatchResponse(
+    @SerializedName("ok") val ok: Boolean,
+    @SerializedName("partial") val partial: Boolean = false,
+    @SerializedName("results") val results: List<HeartbeatBatchItemResult> = emptyList(),
+    @SerializedName("server_time") val serverTime: String? = null,
+)
+
+data class HeartbeatBatchEnvelope(
+    @SerializedName("responseCode") val responseCode: String? = null,
+    @SerializedName("data") val data: HeartbeatBatchResponse? = null,
 )
 
 /**

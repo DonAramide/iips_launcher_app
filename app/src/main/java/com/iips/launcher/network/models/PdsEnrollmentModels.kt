@@ -2,6 +2,18 @@ package com.iips.launcher.network.models
 
 import com.google.gson.annotations.SerializedName
 
+data class InstituteTerminalRegistrationRequest(
+    @SerializedName("enrollment_token") val enrollmentToken: String,
+    @SerializedName("name") val businessName: String,
+    @SerializedName("serial_number") val serialNumber: String,
+    @SerializedName("device_model") val deviceModel: String
+)
+
+data class InstituteTerminalRegistrationResponse(
+    @SerializedName("tenant_id") val tenantId: String,
+    @SerializedName("enrollment_token") val enrollmentToken: String
+)
+
 data class PdsEnrollmentChallengeRequest(
     @SerializedName("enrollment_token") val enrollmentToken: String,
     @SerializedName("tenant_id") val tenantId: String,

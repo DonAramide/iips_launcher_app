@@ -33,6 +33,7 @@ class PdsInstallPathGate(
         APK_MISSING,
         PACKAGE_MISMATCH,
         ARCHIVE_UNREADABLE,
+        VERSION_MISMATCH,
     }
 
     data class ArtifactBinding(
@@ -40,6 +41,8 @@ class PdsInstallPathGate(
         val apkSha256Hex: String,
         val role: String,
         val signerCertSha256: List<String>,
+        /** Exact version required by the manifest entry; null when the role does not pin one. */
+        val versionCode: Long? = null,
     )
 
     data class Approved(
@@ -68,6 +71,7 @@ class PdsInstallPathGate(
          * is non-empty; empty/null fails closed as [FailureCode.SIGNER_UNREADABLE].
          */
         actualSignerCertSha256Hex: List<String>? = null,
+        archiveVersionCode: Long? = null,
     ): Outcome {
         if (manifestJws.isNullOrBlank()) {
             return Outcome(
@@ -140,6 +144,14 @@ class PdsInstallPathGate(
                 approved = false,
                 failureCode = FailureCode.PACKAGE_MISMATCH,
                 failureReason = "APK archive package $archivePackageName does not match expected $expectedPackage",
+            )
+        }
+
+        if (binding.versionCode != null && archiveVersionCode != binding.versionCode) {
+            return Outcome(
+                approved = false,
+                failureCode = FailureCode.VERSION_MISMATCH,
+                failureReason = "APK version $archiveVersionCode does not match manifest version ${binding.versionCode}",
             )
         }
 
@@ -231,7 +243,7 @@ class PdsInstallPathGate(
                 claims.approvedPdsVersion?.let { it to "approved_pds_version" },
                 claims.approvedEeVersion?.let { it to "approved_ee_version" },
                 claims.approvedVendorAdapter?.let { it to "approved_vendor_adapter" },
-            )
+            ) + claims.approvedAppPocketApps.map { it to PdsManifestVerifier.APP_POCKET_APPS_KEY }
             val matches = candidates.mapNotNull { (map, role) ->
                 val pkg = (map["package_name"] as? String)?.trim()
                 if (pkg != packageName) {
@@ -248,6 +260,11 @@ class PdsInstallPathGate(
                         apkSha256Hex = sha.lowercase(Locale.ROOT),
                         role = role,
                         signerCertSha256 = signers.map { it.lowercase(Locale.ROOT) },
+                        versionCode = if (role == PdsManifestVerifier.APP_POCKET_APPS_KEY) {
+                            map["version_code"] as? Long
+                        } else {
+                            null
+                        },
                     )
                 }
             }

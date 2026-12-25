@@ -13,6 +13,7 @@ import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.view.doOnPreDraw
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
@@ -40,6 +41,7 @@ class LauncherActivity : AppCompatActivity() {
     @javax.inject.Inject lateinit var broadcastEngine: com.iips.launcher.convergence.BroadcastRenderingEngine
     @javax.inject.Inject lateinit var configService: com.iips.launcher.network.ConfigService
     @javax.inject.Inject lateinit var pairingService: com.iips.launcher.network.LauncherPairingService
+    @javax.inject.Inject lateinit var enrollmentManager: com.iips.launcher.network.DeviceEnrollmentManager
 
     private lateinit var binding: ActivityLauncherBinding
     private lateinit var database: AppDatabase
@@ -108,6 +110,10 @@ class LauncherActivity : AppCompatActivity() {
 
         binding = ActivityLauncherBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        // Splash → FullScreen can still leave an AppCompat ActionBar titled "Dotroid"
+        supportActionBar?.hide()
+        // Hide system nav so the taskbar sits on the physical bottom (works without Device Owner)
+        DeviceController.enableImmersiveMode(this)
 
         database = AppDatabase.getDatabase(this)
         fusedLocationClient = com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(this)
@@ -131,9 +137,14 @@ class LauncherActivity : AppCompatActivity() {
         setupUI()
         loadApps()
         
-        // Sync configuration from server
         lifecycleScope.launch {
-            // Policy sync is handled by WorkManager/MdmSocketService
+            try {
+                enrollmentManager.refreshHostedParametersForRegisteredDevice()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                android.util.Log.w("LauncherActivity", "Hosted parameters refresh failed: ${failure.javaClass.simpleName}")
+            }
         }
         
         setupDeviceControls()
@@ -147,7 +158,11 @@ class LauncherActivity : AppCompatActivity() {
         
         // Initialize MDM
         checkMdmPermissions()
-        initializeMdm()
+        binding.root.doOnPreDraw { view ->
+            view.post {
+                if (!isFinishing && !isDestroyed) initializeMdm()
+            }
+        }
         
         setupGeofenceOverlay()
         setupQuickSettings()
@@ -274,20 +289,24 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun initializeMdm() {
         lifecycleScope.launch {
-            if (SecurePreferences.isRegistered(this@LauncherActivity)) {
-                com.iips.launcher.workers.TelemetryWorker.schedule(this@LauncherActivity)
-                com.iips.launcher.apps.inventory.AppInventoryWorker.schedule(this@LauncherActivity)
-                com.iips.launcher.guard.service.GuardLocationService.start(this@LauncherActivity)
-                com.iips.launcher.guard.worker.LocationSyncWorker.schedule(this@LauncherActivity)
-                com.iips.launcher.pocket.service.ApkDirectoryObserverService.start(this@LauncherActivity)
-                com.iips.launcher.pocket.service.AppHealthMonitoringService.start(this@LauncherActivity)
-                com.iips.launcher.pocket.sync.AppPocketSyncWorker.schedulePeriodic(this@LauncherActivity)
-                
-                // AAI Phase 2 - WorkManager Wiring
-                com.iips.launcher.aai.inventory.InstalledAppSyncWorker.schedule(this@LauncherActivity)
-                com.iips.launcher.aai.upload.AaiUploadWorker.schedule(this@LauncherActivity)
-                
-                startMdmService()
+            val app = applicationContext
+            if (!withContext(Dispatchers.IO) { SecurePreferences.isRegistered(app) }) return@launch
+
+            // Start services from a visible activity after the first frame. Keep WorkManager
+            // database access off the main thread so Android can dispatch Service.onCreate.
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@launch
+            startMdmService()
+            com.iips.launcher.guard.service.GuardLocationService.start(this@LauncherActivity)
+            com.iips.launcher.pocket.service.ApkDirectoryObserverService.start(this@LauncherActivity)
+            com.iips.launcher.pocket.service.AppHealthMonitoringService.start(this@LauncherActivity)
+
+            withContext(Dispatchers.IO) {
+                com.iips.launcher.workers.TelemetryWorker.schedule(app)
+                com.iips.launcher.apps.inventory.AppInventoryWorker.schedule(app)
+                com.iips.launcher.guard.worker.LocationSyncWorker.schedule(app)
+                com.iips.launcher.pocket.sync.AppPocketSyncWorker.schedulePeriodic(app)
+                com.iips.launcher.aai.inventory.InstalledAppSyncWorker.schedule(app)
+                com.iips.launcher.aai.upload.AaiUploadWorker.schedule(app)
             }
         }
     }
@@ -819,7 +838,8 @@ class LauncherActivity : AppCompatActivity() {
         }
 
         binding.appGrid.apply {
-            layoutManager = GridLayoutManager(this@LauncherActivity, 4)
+            // MP45P is ~320dp wide — 3 columns keeps labels readable
+            layoutManager = GridLayoutManager(this@LauncherActivity, 3)
             adapter = appAdapter
         }
 
@@ -1320,18 +1340,19 @@ class LauncherActivity : AppCompatActivity() {
             pocketInstalledApps
                 .forEach { allowedPackageNames.add(it.packageName.trim().lowercase()) }
             
+            // One tile per package (multi-launcher packages otherwise duplicate).
+            // Hide lab probe packages from the merchant home grid.
             val sortedApps = resolvedApps.mapNotNull { resolveInfo ->
                 val packageName = resolveInfo.activityInfo.packageName.trim().lowercase()
-                if (allowedPackageNames.contains(packageName)) {
-                    // Use original package name (not lowercased) for creating AppInfo
-                    AppInfo.fromApplicationInfo(
-                        resolveInfo.activityInfo.applicationInfo,
-                        packageManager
-                    )
-                } else {
-                    null
-                }
-            }.sortedBy { it.name }
+                if (!allowedPackageNames.contains(packageName)) return@mapNotNull null
+                if (packageName.startsWith("com.iips.lab.")) return@mapNotNull null
+                AppInfo.fromApplicationInfo(
+                    resolveInfo.activityInfo.applicationInfo,
+                    packageManager
+                )
+            }
+                .distinctBy { it.packageName.trim().lowercase() }
+                .sortedBy { it.name }
 
             val appPocketInfo = AppInfo(
                 packageName = "com.iips.launcher.pocket",
@@ -1635,11 +1656,13 @@ class LauncherActivity : AppCompatActivity() {
                     alpha = 0f
                     translationY = -100f
                     animate().alpha(1f).translationY(0f).setDuration(300).start()
+                    // Truncated banner text — tap opens full message dialog.
+                    setOnClickListener { showBroadcastDetailDialog(payload) }
                 }
-                
+
                 binding.root.findViewById<android.widget.TextView>(R.id.broadcast_banner_title)?.text = payload.title
                 binding.root.findViewById<android.widget.TextView>(R.id.broadcast_banner_message)?.text = payload.message
-                
+
                 binding.root.findViewById<View>(R.id.broadcast_banner_close)?.setOnClickListener {
                     bannerContainer?.animate()?.alpha(0f)?.translationY(-100f)?.setDuration(200)?.withEndAction {
                         bannerContainer.visibility = View.GONE
@@ -1677,6 +1700,28 @@ class LauncherActivity : AppCompatActivity() {
     private fun hideBroadcastOverlays() {
         binding.root.findViewById<View>(R.id.broadcast_blocking_container)?.visibility = View.GONE
         binding.root.findViewById<View>(R.id.broadcast_banner_container)?.visibility = View.GONE
+    }
+
+    private fun showBroadcastDetailDialog(payload: com.iips.launcher.convergence.BroadcastPayload) {
+        val scroll = android.widget.ScrollView(this).apply {
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, pad / 2)
+            addView(
+                android.widget.TextView(this@LauncherActivity).apply {
+                    text = payload.message
+                    textSize = 15f
+                    setTextIsSelectable(true)
+                    setTextColor(
+                        ContextCompat.getColor(this@LauncherActivity, R.color.text_primary),
+                    )
+                },
+            )
+        }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(payload.title.ifBlank { getString(R.string.app_name) })
+            .setView(scroll)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 }
 

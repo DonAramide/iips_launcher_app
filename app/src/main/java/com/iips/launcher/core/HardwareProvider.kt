@@ -1,5 +1,6 @@
 package com.iips.launcher.core
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -11,6 +12,7 @@ import android.telephony.SubscriptionManager
 import android.telephony.SubscriptionInfo
 import android.util.Log
 import com.iips.launcher.network.models.*
+import java.io.RandomAccessFile
 
 /**
  * Utility class to collect hardware and system telemetry data.
@@ -56,6 +58,50 @@ object HardwareProvider {
      */
     fun getUptimeSeconds(): Long {
         return SystemClock.elapsedRealtime() / 1000
+    }
+
+    /** Percent of app-visible internal storage that is free (0–100). */
+    fun getStorageFreePercent(context: Context): Int {
+        return try {
+            val stat = StatFs(context.filesDir.absolutePath)
+            val total = stat.totalBytes
+            if (total <= 0L) 0
+            else ((stat.availableBytes * 100L) / total).toInt().coerceIn(0, 100)
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    /** Percent of system RAM available (0–100). */
+    fun getRamFreePercent(context: Context): Int {
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val info = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            if (info.totalMem <= 0L) 0
+            else ((info.availMem * 100L) / info.totalMem).toInt().coerceIn(0, 100)
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    /** Approximate CPU idle/free percent from a single /proc/stat sample. */
+    fun getCpuFreePercent(): Int? {
+        return try {
+            RandomAccessFile("/proc/stat", "r").use { file ->
+                val parts = file.readLine().trim().split(Regex("\\s+"))
+                if (parts.size < 5 || parts[0] != "cpu") return null
+                val user = parts[1].toLong()
+                val nice = parts[2].toLong()
+                val system = parts[3].toLong()
+                val idle = parts[4].toLong()
+                val total = user + nice + system + idle
+                if (total <= 0L) null
+                else ((idle * 100L) / total).toInt().coerceIn(0, 100)
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**

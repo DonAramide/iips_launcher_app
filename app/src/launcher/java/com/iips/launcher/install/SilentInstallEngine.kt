@@ -27,7 +27,11 @@ class SilentInstallEngine @Inject constructor(
     /**
      * Performs a silent installation of an APK file.
      */
-    fun installSilently(apkFile: File, packageName: String) {
+    fun installSilently(
+        apkFile: File,
+        packageName: String,
+        approval: com.iips.launcher.security.pds.PdsInstallPathGate.Approved? = null,
+    ) {
         Log.i(TAG, "Starting silent install for \$packageName from \${apkFile.absolutePath}")
         
         val installer = context.packageManager.packageInstaller
@@ -58,6 +62,14 @@ class SilentInstallEngine @Inject constructor(
             val intent = Intent(context, SilentInstallReceiver::class.java).apply {
                 action = ACTION_INSTALL_COMPLETE
                 putExtra("package_name", packageName)
+                if (approval != null) {
+                    putExtra("manifest_id", approval.claims.manifestId)
+                    putExtra("manifest_version", approval.claims.manifestVersion)
+                    putExtra("device_id", approval.claims.deviceId)
+                    putExtra("tenant_id", approval.claims.tenantId)
+                    putExtra("apk_sha256", approval.actualApkSha256Hex)
+                    putExtra("signer_sha256", approval.binding.signerCertSha256.toTypedArray())
+                }
             }
             
             val pendingIntent = PendingIntent.getBroadcast(
@@ -74,6 +86,7 @@ class SilentInstallEngine @Inject constructor(
             if (sessionId != -1) {
                 try { installer.abandonSession(sessionId) } catch (ignored: Exception) {}
             }
+            if (approval != null) throw e
         }
     }
 }
