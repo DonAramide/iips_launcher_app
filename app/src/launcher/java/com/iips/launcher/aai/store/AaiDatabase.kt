@@ -13,12 +13,18 @@ abstract class AaiDatabase : RoomDatabase() {
 
         fun getDatabase(context: android.content.Context): AaiDatabase {
             return INSTANCE ?: synchronized(this) {
+                val decision = com.iips.launcher.data.PersistenceDatabaseInspector.inspect(
+                    context.applicationContext,
+                    "aai_database",
+                    expectedVersion = 1,
+                    supportedFromVersions = emptySet(),
+                )
+                com.iips.launcher.data.PersistenceDatabaseInspector.requireOpenAllowed(decision, "aai_database")
                 val instance = androidx.room.Room.databaseBuilder(
                     context.applicationContext,
                     AaiDatabase::class.java,
                     "aai_database"
                 )
-                .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance
                 instance

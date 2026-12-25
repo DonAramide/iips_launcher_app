@@ -110,13 +110,19 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
+                val decision = PersistenceDatabaseInspector.inspect(
+                    context.applicationContext,
+                    "launcher_database",
+                    expectedVersion = 10,
+                    supportedFromVersions = setOf(8, 9),
+                )
+                PersistenceDatabaseInspector.requireOpenAllowed(decision, "launcher_database")
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "launcher_database"
                 )
                 .addMigrations(MIGRATION_8_9, MIGRATION_9_10)
-                .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance
                 instance
