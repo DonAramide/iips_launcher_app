@@ -1,7 +1,6 @@
 package com.iips.launcher.data
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import java.io.File
 
@@ -23,21 +22,46 @@ object PersistenceDatabaseInspector {
         expectedVersion: Int,
         supportedFromVersions: Set<Int>,
     ): PersistenceOpenPolicy.Decision {
+        val previouslyInitialized = SqliteHeaderInspector.previouslyInitialized(file)
         if (!file.exists()) {
-            return PersistenceOpenPolicy.decide(false, true, null, expectedVersion, supportedFromVersions)
+            val decision = PersistenceOpenPolicy.decide(
+                fileExists = false,
+                readable = true,
+                userVersion = null,
+                expectedVersion = expectedVersion,
+                supportedFromVersions = supportedFromVersions,
+                previouslyInitialized = previouslyInitialized,
+            )
+            if (!decision.allowed) {
+                Log.w(TAG, "open blocked name=${file.name} diagnostic=${decision.diagnostic}")
+            }
+            return decision
         }
+        val header = SqliteHeaderInspector.inspect(file)
         val wal = File(file.path + "-wal")
         val journal = File(file.path + "-journal")
         val interrupted = (wal.exists() && wal.length() > 0L && file.length() == 0L) ||
-            (journal.exists() && journal.length() > 0L && !canReadHeader(file))
-        val version = readUserVersion(file)
+            (journal.exists() && journal.length() > 0L && !header.valid)
+        val snapshot = if (header.valid) SqliteSnapshotIntegrity.inspect(file) else SqliteSnapshotIntegrity.Result(false, null)
+        val userVersion = snapshot.userVersion ?: header.userVersion
+        if (!header.valid || userVersion == null || !snapshot.intact) {
+            val corrupt = PersistenceOpenPolicy.Decision(
+                false,
+                PersistenceOpenPolicy.DIAG_CORRUPT,
+                userVersion,
+                expectedVersion,
+            )
+            Log.w(TAG, "open blocked name=${file.name} diagnostic=${corrupt.diagnostic}")
+            return corrupt
+        }
         val decision = PersistenceOpenPolicy.decide(
             fileExists = true,
-            readable = version != null,
-            userVersion = version,
+            readable = true,
+            userVersion = userVersion,
             expectedVersion = expectedVersion,
             supportedFromVersions = supportedFromVersions,
-            interrupted = interrupted && version == null,
+            interrupted = interrupted && !header.valid,
+            previouslyInitialized = previouslyInitialized,
         )
         if (!decision.allowed) {
             Log.w(TAG, "open blocked name=${file.name} diagnostic=${decision.diagnostic} from=${decision.fromVersion} to=${decision.toVersion}")
@@ -48,27 +72,6 @@ object PersistenceDatabaseInspector {
     fun requireOpenAllowed(decision: PersistenceOpenPolicy.Decision, databaseName: String) {
         if (!decision.allowed) {
             throw PersistenceBlockedException(decision.diagnostic, databaseName)
-        }
-    }
-
-    private fun readUserVersion(file: File): Int? {
-        return try {
-            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-                db.version
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun canReadHeader(file: File): Boolean {
-        return try {
-            file.inputStream().use { input ->
-                val header = ByteArray(16)
-                input.read(header) == 16 && String(header, Charsets.US_ASCII).startsWith("SQLite format 3")
-            }
-        } catch (_: Exception) {
-            false
         }
     }
 }

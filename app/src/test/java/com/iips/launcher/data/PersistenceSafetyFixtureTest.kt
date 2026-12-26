@@ -80,6 +80,34 @@ class PersistenceSafetyFixtureTest {
     }
 
     @Test
+    fun previouslyInitializedMissingDatabaseIsRefused() {
+        val decision = PersistenceOpenPolicy.decide(
+            fileExists = false,
+            readable = true,
+            userVersion = null,
+            expectedVersion = 10,
+            supportedFromVersions = setOf(8, 9),
+            previouslyInitialized = true,
+        )
+        assertFalse(decision.allowed)
+        assertEquals(PersistenceOpenPolicy.DIAG_MISSING, decision.diagnostic)
+    }
+
+    @Test
+    fun headerInspectorRejectsEightByteCorruptionWithoutOpeningSqlite() {
+        val db = temp.newFile("corrupt-header.db")
+        db.writeBytes(byteArrayOf(1, 2, 3, 4, 5, 9, 8, 7))
+        val before = sha256(db)
+        val header = SqliteHeaderInspector.inspect(db)
+        assertFalse(header.valid)
+        val decision = PersistenceOpenPolicy.decide(true, header.valid, header.userVersion, 10, setOf(8, 9))
+        assertFalse(decision.allowed)
+        assertEquals(PersistenceOpenPolicy.DIAG_CORRUPT, decision.diagnostic)
+        assertEquals(before, sha256(db))
+        assertEquals(8L, db.length())
+    }
+
+    @Test
     fun restartAfterRefusalStillSeesOriginalBytes() {
         val db = temp.newFile("integration-recovery.db")
         db.writeBytes(byteArrayOf(1, 2, 3, 4, 5))

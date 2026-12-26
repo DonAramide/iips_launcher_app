@@ -123,7 +123,15 @@ abstract class AppDatabase : RoomDatabase() {
                     "launcher_database"
                 )
                 .addMigrations(MIGRATION_8_9, MIGRATION_9_10)
+                .openHelperFactory(NonDestructiveRoomOpenHelperFactory())
                 .build()
+                try {
+                    instance.openHelper.writableDatabase
+                } catch (error: Exception) {
+                    runCatching { instance.close() }
+                    throw PersistenceBlockedException(PersistenceOpenPolicy.DIAG_CORRUPT, "launcher_database")
+                }
+                SqliteHeaderInspector.markInitialized(context.applicationContext.getDatabasePath("launcher_database"))
                 INSTANCE = instance
                 instance
             }

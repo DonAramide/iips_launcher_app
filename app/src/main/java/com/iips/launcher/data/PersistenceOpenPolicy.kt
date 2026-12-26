@@ -12,6 +12,7 @@ object PersistenceOpenPolicy {
     const val DIAG_MISSING_MIGRATION = "DB_REFUSE_MISSING_MIGRATION"
     const val DIAG_CORRUPT = "DB_REFUSE_CORRUPT"
     const val DIAG_INTERRUPTED = "DB_REFUSE_INTERRUPTED"
+    const val DIAG_MISSING = "DB_REFUSE_MISSING"
 
     data class Decision(
         val allowed: Boolean,
@@ -27,9 +28,14 @@ object PersistenceOpenPolicy {
         expectedVersion: Int,
         supportedFromVersions: Set<Int>,
         interrupted: Boolean = false,
+        previouslyInitialized: Boolean = false,
     ): Decision {
         if (!fileExists) {
-            return Decision(true, DIAG_FRESH, null, expectedVersion)
+            return if (previouslyInitialized) {
+                Decision(false, DIAG_MISSING, null, expectedVersion)
+            } else {
+                Decision(true, DIAG_FRESH, null, expectedVersion)
+            }
         }
         if (interrupted) {
             return Decision(false, DIAG_INTERRUPTED, userVersion, expectedVersion)

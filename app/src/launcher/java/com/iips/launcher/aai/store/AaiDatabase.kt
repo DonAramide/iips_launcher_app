@@ -25,7 +25,20 @@ abstract class AaiDatabase : RoomDatabase() {
                     AaiDatabase::class.java,
                     "aai_database"
                 )
+                .openHelperFactory(com.iips.launcher.data.NonDestructiveRoomOpenHelperFactory())
                 .build()
+                try {
+                    instance.openHelper.writableDatabase
+                } catch (error: Exception) {
+                    runCatching { instance.close() }
+                    throw com.iips.launcher.data.PersistenceBlockedException(
+                        com.iips.launcher.data.PersistenceOpenPolicy.DIAG_CORRUPT,
+                        "aai_database",
+                    )
+                }
+                com.iips.launcher.data.SqliteHeaderInspector.markInitialized(
+                    context.applicationContext.getDatabasePath("aai_database"),
+                )
                 INSTANCE = instance
                 instance
             }
