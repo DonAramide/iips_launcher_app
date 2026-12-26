@@ -55,6 +55,14 @@ class PdsEnrollmentBindingCore(
             canonical = ::canonicalPaymentConfiguration,
         )
 
+    fun restrictedTerminalConfiguration(requestNonce: String): Result =
+        consume(
+            path = PATH_RESTRICTED_TERMINAL_CONFIGURATION,
+            requestNonce = requestNonce,
+            required = RESTRICTED_CONFIGURATION_FIELDS,
+            canonical = ::canonicalRestrictedTerminalConfiguration,
+        )
+
     private fun consume(
         path: String,
         requestNonce: String,
@@ -102,7 +110,12 @@ class PdsEnrollmentBindingCore(
         }
         val fields = parseFlatJson(unwrapEnvelope(fetched.body)) ?: return Result.Refused(STATUS_BINDING_REJECTED)
         for (key in required) {
-            if (fields[key].isNullOrBlank()) return Result.Refused(STATUS_BINDING_REJECTED)
+            val value = fields[key]
+            val optionalBlank = path == PATH_RESTRICTED_TERMINAL_CONFIGURATION &&
+                (key == "institution_display_name" || key == "display_currency")
+            if (value == null || (!optionalBlank && value.isBlank())) {
+                return Result.Refused(STATUS_BINDING_REJECTED)
+            }
         }
         if (fields["device_id"] != state.deviceId) return Result.Refused(STATUS_BINDING_REJECTED)
         if (fields["tenant_id"] != state.tenantId) return Result.Refused(STATUS_TENANT_MISMATCH)
@@ -114,13 +127,23 @@ class PdsEnrollmentBindingCore(
             if (!SERIAL.matches(fields["hardware_serial"].orEmpty())) return Result.Refused(STATUS_BINDING_REJECTED)
         } else if (path == PATH_TERMINAL_ASSIGNMENT) {
             if (fields["assignment_status"] != "active") return Result.Refused(STATUS_ASSIGNMENT_UNAVAILABLE)
-        } else {
+        } else if (path == PATH_TERMINAL_PAYMENT_CONFIGURATION) {
             if (fields["financial_execution"] != "false" && fields["financial_execution"] != "true") {
                 return Result.Refused(STATUS_BINDING_REJECTED)
             }
             if (fields["environment"] != "TEST" && fields["environment"] != "PRODUCTION") {
                 return Result.Refused(STATUS_BINDING_REJECTED)
             }
+        } else if (path == PATH_RESTRICTED_TERMINAL_CONFIGURATION) {
+            if (fields["capability"] != "read_only_restricted_terminal_configuration") {
+                return Result.Refused(STATUS_BINDING_REJECTED)
+            }
+            if (fields["financial_execution"] != "false") return Result.Refused(STATUS_BINDING_REJECTED)
+            for (forbidden in RESTRICTED_FORBIDDEN_FIELDS) {
+                if (!fields[forbidden].isNullOrBlank()) return Result.Refused(STATUS_BINDING_REJECTED)
+            }
+        } else {
+            return Result.Refused(STATUS_BINDING_REJECTED)
         }
         val expires = fields["expires_at_epoch_ms"]?.toLongOrNull() ?: return Result.Refused(STATUS_BINDING_REJECTED)
         if (clockEpochMs() >= expires) return Result.Refused(STATUS_BINDING_EXPIRED)
@@ -140,6 +163,7 @@ class PdsEnrollmentBindingCore(
         const val PATH_ENROLLMENT_BINDING = "/api/v1/device/pds/enrollment-binding"
         const val PATH_TERMINAL_ASSIGNMENT = "/api/v1/device/pds/terminal-assignment"
         const val PATH_TERMINAL_PAYMENT_CONFIGURATION = "/api/v1/device/pds/terminal-payment-configuration"
+        const val PATH_RESTRICTED_TERMINAL_CONFIGURATION = "/api/v1/device/pds/restricted-terminal-configuration"
         const val STATUS_BINDING_UNAVAILABLE = "BINDING_UNAVAILABLE"
         const val STATUS_BINDING_REJECTED = "BINDING_REJECTED"
         const val STATUS_BINDING_EXPIRED = "BINDING_EXPIRED"
@@ -166,6 +190,18 @@ class PdsEnrollmentBindingCore(
             "payment_enablement_status", "configuration_version", "environment",
             "device_trust_eligibility", "financial_execution", "issued_at_epoch_ms",
             "expires_at_epoch_ms", "request_nonce", "quasar_binding_sha256",
+        )
+        private val RESTRICTED_CONFIGURATION_FIELDS = listOf(
+            "binding_version", "capability", "financial_execution", "device_id", "tenant_id",
+            "institution_display_name", "enrollment_identity", "lifecycle_state",
+            "attestation_trust_tier", "configuration_sync_status", "display_currency",
+            "supported_non_financial_capabilities", "financial_readiness_reason",
+            "configuration_version", "issued_at_epoch_ms", "expires_at_epoch_ms",
+            "request_nonce", "quasar_binding_sha256",
+        )
+        private val RESTRICTED_FORBIDDEN_FIELDS = listOf(
+            "terminal_id", "merchant_id", "assignment_id", "primary_processor",
+            "processor_routing_profile", "processor_credentials", "hardware_serial",
         )
 
         fun sha256Hex(value: String): String =
@@ -222,6 +258,27 @@ class PdsEnrollmentBindingCore(
             "environment=${f["environment"]}",
             "device_trust_eligibility=${f["device_trust_eligibility"]}",
             "financial_execution=${f["financial_execution"]}",
+            "issued_at_epoch_ms=${f["issued_at_epoch_ms"]}",
+            "expires_at_epoch_ms=${f["expires_at_epoch_ms"]}",
+            "request_nonce=${f["request_nonce"]}",
+        ).joinToString("\n")
+
+        fun canonicalRestrictedTerminalConfiguration(f: Map<String, String>): String = listOf(
+            "pds-restricted-termcfg-v1",
+            "binding_version=${f["binding_version"]}",
+            "capability=${f["capability"]}",
+            "financial_execution=${f["financial_execution"]}",
+            "device_id=${f["device_id"]}",
+            "tenant_id=${f["tenant_id"]}",
+            "institution_display_name=${f["institution_display_name"]}",
+            "enrollment_identity=${f["enrollment_identity"]}",
+            "lifecycle_state=${f["lifecycle_state"]}",
+            "attestation_trust_tier=${f["attestation_trust_tier"]}",
+            "configuration_sync_status=${f["configuration_sync_status"]}",
+            "display_currency=${f["display_currency"]}",
+            "supported_non_financial_capabilities=${f["supported_non_financial_capabilities"]}",
+            "financial_readiness_reason=${f["financial_readiness_reason"]}",
+            "configuration_version=${f["configuration_version"]}",
             "issued_at_epoch_ms=${f["issued_at_epoch_ms"]}",
             "expires_at_epoch_ms=${f["expires_at_epoch_ms"]}",
             "request_nonce=${f["request_nonce"]}",

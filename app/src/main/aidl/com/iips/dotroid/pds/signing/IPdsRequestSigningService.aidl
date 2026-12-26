@@ -28,4 +28,10 @@ interface IPdsRequestSigningService {
 
     /** Read-only terminal payment configuration. Same proof model as terminalAssignment. */
     Bundle terminalPaymentConfiguration(in Bundle request);
+
+    /**
+     * Restricted non-financial configuration for software-tier LAB acceptance.
+     * Does not issue financial terminal bindings, processor credentials or keys.
+     */
+    Bundle restrictedTerminalConfiguration(in Bundle request);
 }
