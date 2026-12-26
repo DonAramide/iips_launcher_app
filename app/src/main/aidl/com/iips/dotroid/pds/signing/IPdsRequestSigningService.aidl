@@ -25,4 +25,7 @@ interface IPdsRequestSigningService {
 
     /** Authoritative TID/MID assignment for the enrolled device. Same proof model as enrollmentBinding. */
     Bundle terminalAssignment(in Bundle request);
+
+    /** Read-only terminal payment configuration. Same proof model as terminalAssignment. */
+    Bundle terminalPaymentConfiguration(in Bundle request);
 }

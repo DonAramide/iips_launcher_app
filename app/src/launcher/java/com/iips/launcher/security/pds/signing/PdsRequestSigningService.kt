@@ -100,6 +100,9 @@ class PdsRequestSigningService : Service() {
         override fun terminalAssignment(request: Bundle?): Bundle =
             bindingBundle(request) { nonce -> binding.terminalAssignment(nonce) }
 
+        override fun terminalPaymentConfiguration(request: Bundle?): Bundle =
+            bindingBundle(request) { nonce -> binding.terminalPaymentConfiguration(nonce) }
+
         private fun bindingBundle(
             request: Bundle?,
             call: (String) -> PdsEnrollmentBindingCore.Result,
