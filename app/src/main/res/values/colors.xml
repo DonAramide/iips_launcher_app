@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- IIPS Branding Colors -->
+    <!-- Dotroid Branding Colors -->
     <color name="purple_200">#FFBB86FC</color>
     <color name="purple_500">#FF6200EE</color>
     <color name="purple_700">#FF3700B3</color>
@@ -9,10 +9,11 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
     
-    <!-- Modern IIPS Brand Colors - Professional & Elegant -->
+    <!-- Modern Dotroid Brand Colors - Professional & Elegant -->
     <color name="primary">#1E3A8A</color>
     <color name="primary_dark">#1E40AF</color>
     <color name="primary_light">#3B82F6</color>
+    <color name="dotroid_shell_blue">#1E3A8A</color>
     <color name="accent">#F59E0B</color>
     <color name="accent_dark">#D97706</color>
     <color name="background">#F8FAFC</color>
@@ -25,6 +26,32 @@
     <color name="success">#10B981</color>
     <color name="warning">#F59E0B</color>
     <color name="info">#3B82F6</color>
+
+    <!-- AAI Severity Palette (R4 — theme-aware named colors replacing hardcoded hex) -->
+    <color name="aai_severity_critical">#EF4444</color>
+    <color name="aai_severity_high">#F97316</color>
+    <color name="aai_severity_medium">#F59E0B</color>
+    <color name="aai_severity_low">#10B981</color>
+
+    <!-- AAI Stream State Colors (R4) -->
+    <color name="aai_stream_connected">#10B981</color>
+    <color name="aai_stream_connecting">#F59E0B</color>
+    <color name="aai_stream_offline">#EF4444</color>
+
+    <!-- AAI Event Dot Colors (R4) -->
+    <color name="aai_event_foreground">#10B981</color>
+    <color name="aai_event_background_end">#F59E0B</color>
+    <color name="aai_event_breach">#EF4444</color>
+    <color name="aai_event_info">#3B82F6</color>
+
+    <!-- AAI Session Status Colors (R4) -->
+    <color name="aai_session_active">#10B981</color>
+    <color name="aai_session_completed">#3B82F6</color>
+    <color name="aai_session_aborted">#EF4444</color>
+    <color name="aai_session_unknown">#94A3B8</color>
+
+    <!-- Operations stream log background (dark; unchanged in dark mode intentionally) -->
+    <color name="aai_stream_log_bg">#0F172A</color>
     
     <!-- Gradient Colors -->
     <color name="gradient_start">#1E3A8A</color>
@@ -35,7 +62,7 @@
     <color name="card_elevation">#F1F5F9</color>
     
     <!-- Launcher Icon Background - Transparent -->
-    <color name="ic_launcher_background">#00000000</color>
+    <color name="ic_launcher_background">#FFFFFF</color>
 </resources>
 
 

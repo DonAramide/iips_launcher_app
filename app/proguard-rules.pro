@@ -20,6 +20,14 @@
 # Keep Room generated implementation classes
 -keep class com.iips.launcher.data.** { *; }
 
+# Stage 6 — Retrofit Kotlin suspend + R8 full mode (GateB1 LAB repair).
+# Preserve Continuation/Response/Call generic metadata so ConfigService suspend methods
+# do not ClassCast Class→ParameterizedType inside HttpServiceMethod.parseAnnotations.
+-keepattributes Signature, InnerClasses, EnclosingMethod
+-keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation
+-keep,allowobfuscation,allowshrinking class retrofit2.Response
+-keep,allowobfuscation,allowshrinking interface retrofit2.Call
+
 # If your project uses WebView with JS, uncomment the following
 # and specify the fully qualified class name to the JavaScript interface
 # class:
@@ -34,4 +42,3 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
-

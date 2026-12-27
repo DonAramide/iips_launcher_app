@@ -1,0 +1,35 @@
+{
+  "at": "2026-12-10T20:40:23.789Z",
+  "nest_health": 200,
+  "nest_keys": 200,
+  "device_id": "0987ca22-3306-431b-957e-349dc0d5759f",
+  "tenant_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  "lifecycle_state": "REGISTERED",
+  "device_key_id": "devkey-0987ca22-v1",
+  "manifest_id": "mfs-doc-8d44029c-dd14-4688-8587-4a1d97f2de97",
+  "manifest_version": 1,
+  "approved_pds_version": {
+    "apk_sha256": "fc586649b790e355aa81e5c4338ea7b4852a8b903571cdeee2dd12d0201fe8f2",
+    "min_version_code": 2,
+    "package_name": "com.iips.dotroid",
+    "signer_cert_sha256": [
+      "daf21d20ea51b1ded2482a7ad86a611e3c49795c945d0a4a72063d6f4312d097"
+    ],
+    "target_version_code": 2
+  },
+  "receipt_http_status": 201,
+  "receipt_db": {
+    "id": "2",
+    "device_id": "0987ca22-3306-431b-957e-349dc0d5759f",
+    "tenant_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "manifest_id": "mfs-doc-8d44029c-dd14-4688-8587-4a1d97f2de97",
+    "manifest_version": "1",
+    "package_name": "com.iips.dotroid",
+    "installed_version_code": "2",
+    "signer_cert_sha256": "daf21d20ea51b1ded2482a7ad86a611e3c49795c945d0a4a72063d6f4312d097",
+    "state": "installed",
+    "reported_at": "2026-12-10T20:40:23.693Z"
+  },
+  "bff_receipt_unauthenticated_status": 401,
+  "manifest_jws_sha256": "1755ffbfec3e27f2ca5b08ce447366e465e840c677421e04d73ebe2e6565520b"
+}

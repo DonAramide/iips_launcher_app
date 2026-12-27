@@ -1,0 +1,37 @@
+{
+  "at": "2026-12-10T20:18:15.919Z",
+  "nest_health": "http://127.0.0.1:3410/health",
+  "bff_health": "http://127.0.0.1:3081/health",
+  "device_id": "1554cc69-ca30-4b05-9a8d-c22e043428f2",
+  "tenant_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  "lifecycle_state": "REGISTERED",
+  "manifest_id": "mfs-doc-23577c5c-9b15-4577-9354-e73b79b7ccc2",
+  "manifest_version": 1,
+  "approved_pds_version": {
+    "apk_sha256": "fc586649b790e355aa81e5c4338ea7b4852a8b903571cdeee2dd12d0201fe8f2",
+    "min_version_code": 2,
+    "package_name": "com.iips.dotroid",
+    "signer_cert_sha256": [
+      "daf21d20ea51b1ded2482a7ad86a611e3c49795c945d0a4a72063d6f4312d097"
+    ],
+    "target_version_code": 2
+  },
+  "receipt_inserted": {
+    "id": "1",
+    "device_id": "1554cc69-ca30-4b05-9a8d-c22e043428f2",
+    "manifest_id": "mfs-doc-23577c5c-9b15-4577-9354-e73b79b7ccc2",
+    "package_name": "com.iips.dotroid",
+    "state": "APPLIED",
+    "signer_cert_sha256": "daf21d20ea51b1ded2482a7ad86a611e3c49795c945d0a4a72063d6f4312d097",
+    "reported_at": "2026-12-10T20:18:15.886Z"
+  },
+  "receipt_reread": {
+    "id": "1",
+    "device_id": "1554cc69-ca30-4b05-9a8d-c22e043428f2",
+    "manifest_id": "mfs-doc-23577c5c-9b15-4577-9354-e73b79b7ccc2",
+    "package_name": "com.iips.dotroid",
+    "state": "APPLIED",
+    "signer_cert_sha256": "daf21d20ea51b1ded2482a7ad86a611e3c49795c945d0a4a72063d6f4312d097"
+  },
+  "manifest_jws_sha256": "998c5fffccf93a33bd0f56b1c6a05f25a597e33f5c6ea7df52cebb237ba7d337"
+}

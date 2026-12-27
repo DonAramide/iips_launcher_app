@@ -1,0 +1,27 @@
+{
+  "at": "2026-12-10T20:58:58.503Z",
+  "device_id": "0987ca22-3306-431b-957e-349dc0d5759f",
+  "quasar_tenant": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  "dotroid_tenant": "ten_1340563d6ae56854b89fc491db7f5217",
+  "login_status": 200,
+  "authenticated_receipt_status": 200,
+  "authenticated_receipt": {
+    "responseCode": "00",
+    "responseMessage": "Success",
+    "data": {
+      "device_id": "0987ca22-3306-431b-957e-349dc0d5759f",
+      "tenant_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "manifest_id": "mfs-doc-8d44029c-dd14-4688-8587-4a1d97f2de97",
+      "manifest_version": 1,
+      "package_name": "com.iips.dotroid",
+      "installed_version_code": 2,
+      "signer_cert_sha256": "daf21d20ea51b1ded2482a7ad86a611e3c49795c945d0a4a72063d6f4312d097",
+      "state": "installed",
+      "error_code": null,
+      "reported_at": "2026-12-10T20:40:23.693Z"
+    }
+  },
+  "unauthenticated_status": 401,
+  "cross_tenant_login_status": 200,
+  "cross_tenant_receipt_status": 403
+}

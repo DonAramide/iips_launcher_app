@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">IIPS Launcher</string>
-    <string name="welcome_message">Welcome to IIPS Launcher</string>
+    <string name="app_name">Dotroid</string>
+    <string name="welcome_message">Welcome to Dotroid</string>
     <string name="select_apps">Select Apps</string>
     <string name="admin_panel">Admin Panel</string>
     <string name="enter_admin_password">Enter Admin Password</string>
@@ -42,5 +42,46 @@
     <string name="factory_reset_protection_enabled">Factory reset protection enabled. Users cannot factory reset from Settings.</string>
     <string name="factory_reset_protection_disabled">Factory reset protection disabled. Warning: Users may factory reset the device.</string>
     <string name="factory_reset_protection_note">Note: This prevents factory reset from Settings. Hardware recovery mode (button combinations) cannot be fully prevented.</string>
+    
+    <string name="config_server">Config Server</string>
+    <string name="config_url_hint">Server URL (JSON)</string>
+    <string name="sync_config">Sync Now</string>
+    <string name="syncing">Syncing...</string>
+    <string name="sync_success">Configuration synced successfully</string>
+    <string name="sync_failed">Sync failed: %s</string>
+    
+    <string name="mdm_management">MDM Management</string>
+    <string name="device_id_label">Device ID: %s</string>
+    <string name="not_registered">Not Registered</string>
+    <string name="force_heartbeat">Force Heartbeat</string>
+    <string name="reset_mdm">Reset MDM Registration</string>
+    <string name="heartbeat_triggered">Heartbeat triggered</string>
+    <string name="mdm_reset_success">MDM registration reset</string>
+    
+    <string name="persistence_lock">Persistence Lock (FRP)</string>
+    <string name="persistence_lock_summary">Prevent factory reset and app removal</string>
+    <string name="persistence_enabled">Persistence active</string>
+    <string name="persistence_disabled">Persistence disabled</string>
+    
+    <string name="geofence_out_of_range">Out of assigned location. Request to approve this location.</string>
+    <string name="retry_location">Retry Location Check</string>
+    <string name="admin_unlock">Admin Unlock</string>
+    
+    <string name="geofencing_status">Geofencing Status</string>
+    <string name="geofencing_enabled">Geofencing Active</string>
+    <string name="geofencing_disabled">Geofencing Disabled</string>
+    <string name="authorized_zones">Authorized Zones:</string>
+
+    <!-- Side Menu -->
+    <string name="pair_manager_device">Pair Manager Device</string>
+    <string name="app_pocket">App Pocket</string>
+    <string name="dotroid_menu">Dotroid Menu</string>
+
+    <!-- Enterprise provisioning status -->
+    <string name="provisioning_enrolling">Enrolling device into Dotroid MDM…</string>
+    <string name="provisioning_failed">Enrollment Failed</string>
+    <string name="provisioning_retry">Retry</string>
+    <string name="provisioning_footnote">This device is being configured for enterprise use.\nDo not power off during setup.</string>
+    <string name="aai_accessibility_desc">Dotroid Application Activity Intelligence accessibility monitor.</string>
 </resources>
 
