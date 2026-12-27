@@ -90,11 +90,22 @@ class TaskbarController(
         btnAlerts.setOnClickListener {
             val active = broadcastEngine.activeBroadcast.value
             if (active != null) {
-                Toast.makeText(
-                    activity,
-                    "Active Alert: ${active.title}\n${active.message}",
-                    Toast.LENGTH_LONG
-                ).show()
+                val pad = (20 * activity.resources.displayMetrics.density).toInt()
+                val scroll = android.widget.ScrollView(activity).apply {
+                    setPadding(pad, pad / 2, pad, pad / 2)
+                    addView(
+                        android.widget.TextView(activity).apply {
+                            text = active.message
+                            textSize = 15f
+                            setTextIsSelectable(true)
+                        },
+                    )
+                }
+                MaterialAlertDialogBuilder(activity)
+                    .setTitle(active.title.ifBlank { "Alert" })
+                    .setView(scroll)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
             } else {
                 Toast.makeText(activity, "No active alerts", Toast.LENGTH_SHORT).show()
             }

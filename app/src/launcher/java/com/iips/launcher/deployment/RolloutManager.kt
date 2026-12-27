@@ -3,8 +3,17 @@ package com.iips.launcher.deployment
 import android.util.Log
 import com.iips.launcher.deployment.data.DeploymentDao
 import com.iips.launcher.deployment.data.DeploymentRecord
-import com.iips.launcher.install.SilentInstallEngine
-import com.iips.launcher.network.models.MdmCommand
+import com.google.gson.Gson
+import java.io.File
+import java.net.URI
+import javax.net.ssl.HttpsURLConnection
+import com.iips.launcher.security.pds.PdsCanonicalCommandEnvelope
+import com.iips.launcher.security.pds.PdsDeviceKeyManager
+import com.iips.launcher.security.pds.PdsEnrollmentCrypto
+import com.iips.launcher.security.pds.PdsEnrollmentStateStore
+import com.iips.launcher.install.InstallVerificationEngine
+import java.time.Instant
+import java.util.UUID
 import com.iips.launcher.deployment.verification.DeploymentVerifier
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -44,8 +53,8 @@ class RolloutManager @Inject constructor(
     /**
      * Initiates a rollout from an MDM command.
      */
-    fun handleRolloutCommand(command: MdmCommand) {
-        val deploymentId = command.id
+    fun handleRolloutCommand(command: PdsCanonicalCommandEnvelope.CanonicalCommandClaims) {
+        val deploymentId = command.commandId
         
         scope.launch {
             // 1. Safety Check: Is there already an active deployment?
@@ -78,15 +87,23 @@ class RolloutManager @Inject constructor(
                 return@launch
             }
 
-            // Payload must carry a signed SPEC-04 manifest; hash-only rollouts are forbidden.
-            val apkUrl = "https://example.com/apk"
-            val version = "1.1.0"
-            val manifestJws = "" // fail-closed until command payload supplies signed manifest
-            val targetCohorts = listOf("COHORT_PRODUCTION", "TENANT_DEMO")
-            val targetPercentage = 10 // 10% rollout
+            val payload = runCatching { Gson().fromJson(Gson().toJsonTree(command.payload), RolloutPayload::class.java) }.getOrNull()
+            val apkUrl = payload?.apk_url.orEmpty()
+            val version = payload?.version.orEmpty()
+            val manifestJws = payload?.manifest_jws.orEmpty()
+            val packageName = payload?.package_name.orEmpty()
+            val targetCohorts = payload?.target_cohorts.orEmpty()
+            val targetPercentage = payload?.target_percentage ?: 100
+            if (manifestJws.isBlank() || apkUrl.isBlank() || version.isBlank() ||
+                packageName !in setOf(context.packageName, "com.dotroid.ee", "com.dotroid.ee.adapter.topwise") ||
+                targetPercentage !in 1..100
+            ) {
+                convergenceTracker.recordFailure(deploymentId, "Incomplete manifest-bound rollout payload")
+                return@launch
+            }
 
             // 4. Cohort & Segmentation Targeting
-            if (!cohortService.matchesTarget(targetCohorts)) {
+            if (targetCohorts.isNotEmpty() && !cohortService.matchesTarget(targetCohorts)) {
                 Log.w(TAG, "Device not in target cohorts \$targetCohorts. Skipping.")
                 convergenceTracker.updateState(deploymentId, DeploymentConvergenceTracker.DeploymentState.FAILED, "Cohort mismatch")
                 return@launch
@@ -110,31 +127,99 @@ class RolloutManager @Inject constructor(
             deploymentDao.insertDeployment(record)
 
             // 6. Start execution (manifest-bound; blank JWS is rejected by the gate)
-            executeRollout(deploymentId, apkUrl, version, manifestJws)
+            executeRollout(deploymentId, apkUrl, version, packageName, manifestJws)
         }
     }
+
+    private data class RolloutPayload(
+        val apk_url: String?,
+        val version: String?,
+        val package_name: String?,
+        val manifest_jws: String?,
+        val target_cohorts: List<String>?,
+        val target_percentage: Int?,
+    )
 
     private suspend fun executeRollout(
         deploymentId: String,
         apkUrl: String,
         version: String,
+        packageName: String,
         manifestJws: String,
     ) {
         convergenceTracker.updateState(deploymentId, DeploymentConvergenceTracker.DeploymentState.DOWNLOADING)
+        val tempApk = File.createTempFile("deployment_", ".apk", context.cacheDir)
+        try {
+            val uri = URI(apkUrl)
+            require(uri.scheme == "https" && uri.host != null && uri.rawUserInfo == null)
+            val connection = uri.toURL().openConnection() as HttpsURLConnection
+            try {
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 30_000
+                authenticateAssignedDownload(uri, connection)
+                check(connection.responseCode == 200) { "APK download failed" }
+                connection.inputStream.use { input ->
+                    tempApk.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            check(total <= 200L * 1024 * 1024) { "APK download exceeds size limit" }
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                }
+            } finally {
+                connection.disconnect()
+            }
+            Log.i(TAG, "Executing staged install for $packageName $version")
+            stagedInstallEngine.executeStagedInstall(
+                deploymentId = deploymentId,
+                apkFile = tempApk,
+                packageName = packageName,
+                manifestJws = manifestJws,
+            )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            convergenceTracker.recordFailure(deploymentId, "Rollout download or install failed")
+            Log.w(TAG, "Rollout $deploymentId failed: ${failure.javaClass.simpleName}")
+        } finally {
+            tempApk.delete()
+        }
+    }
 
-        // Simulating download to a temporary file
-        val tempApk = java.io.File(context.cacheDir, "deployment_$deploymentId.apk")
-
-        Log.i(TAG, "Executing staged install for $version")
-        stagedInstallEngine.executeStagedInstall(
-            deploymentId = deploymentId,
-            apkFile = tempApk,
-            packageName = context.packageName,
-            manifestJws = manifestJws,
+    private fun authenticateAssignedDownload(uri: URI, connection: HttpsURLConnection) {
+        if (!com.iips.launcher.BuildConfig.HOSTED_STAGING ||
+            uri.host != "staging-quasar.iips.app" || uri.port !in listOf(-1, 443) ||
+            uri.rawQuery != null || !Regex("/api/v1/device/pds/mp45p/artifacts/[a-f0-9]{64}").matches(uri.rawPath)
+        ) return
+        val state = requireNotNull(PdsEnrollmentStateStore(
+            File(context.filesDir, InstallVerificationEngine.ENROLLMENT_STATE_FILE),
+        ).current())
+        require(state.pdsEnrollmentComplete && state.mdmRegistrationComplete)
+        val timestamp = Instant.now().epochSecond
+        val nonce = UUID.randomUUID().toString()
+        val signingBytes = PdsEnrollmentCrypto.buildDeviceRequestSigningBytes(
+            PdsEnrollmentCrypto.DeviceRequestSigningParams(
+                method = "GET",
+                path = uri.rawPath,
+                deviceId = state.deviceId,
+                keyId = state.deviceKeyId,
+                timestampSec = timestamp,
+                nonce = nonce,
+            ),
         )
-
-        // The actual installation will cause a reboot/launcher restart.
-        // The 'VALIDATING' and 'CONVERGED' states will be handled by a startup check.
+        val signature = PdsDeviceKeyManager().signPayload(signingBytes)
+        connection.setRequestProperty("X-Dotroid-Device-Id", state.deviceId)
+        connection.setRequestProperty("X-Dotroid-Tenant-Id", state.tenantId)
+        connection.setRequestProperty(
+            "X-Dotroid-Signature",
+            "kid=${state.deviceKeyId},ts=$timestamp,nonce=$nonce,sig=$signature",
+        )
     }
 
     /**

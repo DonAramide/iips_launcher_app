@@ -10,13 +10,14 @@
     android:paddingHorizontal="12dp"
     android:elevation="100dp">
 
-    <!-- Left: Dotroid Menu Icon (replaces App Pocket) -->
+    <!-- Left: Dotroid mobile app mark (menu) -->
     <ImageView
         android:id="@+id/btn_taskbar_dotroid"
         android:layout_width="44dp"
         android:layout_height="44dp"
-        android:padding="6dp"
-        android:src="@drawable/ic_dotroid_premium_branding"
+        android:padding="4dp"
+        android:src="@drawable/ic_dotoid_icon"
+        android:scaleType="fitCenter"
         android:contentDescription="Dotroid Menu"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:clickable="true"

@@ -63,7 +63,7 @@
     <string name="persistence_enabled">Persistence active</string>
     <string name="persistence_disabled">Persistence disabled</string>
     
-    <string name="geofence_out_of_range">Device is out of authorized environment</string>
+    <string name="geofence_out_of_range">Out of assigned location. Request to approve this location.</string>
     <string name="retry_location">Retry Location Check</string>
     <string name="admin_unlock">Admin Unlock</string>
     

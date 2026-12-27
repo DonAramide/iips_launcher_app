@@ -35,6 +35,7 @@ object NetworkModule {
             .addInterceptor(DynamicBaseUrlInterceptor(context))
             .followRedirects(false)
             .followSslRedirects(false)
+            .apply { if (BuildConfig.HOSTED_STAGING) com.iips.launcher.security.pds.HostedTrust.configure(context, this) }
             .build()
     }
 
@@ -88,7 +89,7 @@ class DynamicBaseUrlInterceptor(private val context: Context) : okhttp3.Intercep
 
         val parsedBase = BuildConfig.BASE_URL.toHttpUrlOrNull()
         
-        if (parsedBase != null && originalUrl.host == parsedBase.host) {
+        if (!BuildConfig.HOSTED_STAGING && parsedBase != null && originalUrl.host == parsedBase.host) {
             val customUrl = SecurePreferences.getProvisioningBackendUrl(context)
                 ?: SecurePreferences.getBackendUrl(context)
                 ?: SecurePreferences.getConfigUrl(context)

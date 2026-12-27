@@ -8,7 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import com.iips.launcher.location.DeviceLocationResolver
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
@@ -45,6 +47,16 @@ class GuardLocationService : Service() {
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private lateinit var locationCallback: LocationCallback
+    private var locationManager: LocationManager? = null
+    private val managerListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            handleLocation(location)
+        }
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+    }
     private val geofenceEvaluator = GeofenceEvaluator()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     
@@ -128,9 +140,28 @@ class GuardLocationService : Service() {
                 locationCallback,
                 Looper.getMainLooper()
             )
-        } catch (e: SecurityException) {
-            Log.e(TAG, "Missing location permission: ${e.message}")
+        } catch (e: Exception) {
+            Log.w(TAG, "Fused location unavailable, using LocationManager: ${e.message}")
         }
+        startLocationManagerUpdates()
+    }
+
+    private fun startLocationManagerUpdates() {
+        val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        locationManager = lm
+        for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+            try {
+                if (lm.isProviderEnabled(provider)) {
+                    lm.requestLocationUpdates(provider, 15000L, 0f, managerListener, Looper.getMainLooper())
+                    Log.i(TAG, "LocationManager updates started for $provider")
+                }
+            } catch (e: SecurityException) {
+                Log.e(TAG, "Missing location permission: ${e.message}")
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to listen on $provider: ${e.message}")
+            }
+        }
+        DeviceLocationResolver.lastKnown(this)?.let { handleLocation(it) }
     }
 
     private fun restoreActiveSession() {
@@ -267,6 +298,11 @@ class GuardLocationService : Service() {
             fusedLocationClient.removeLocationUpdates(locationCallback)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to remove location updates: ${e.message}")
+        }
+        try {
+            locationManager?.removeUpdates(managerListener)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to remove LocationManager updates: ${e.message}")
         }
         providerStatusReceiver?.let {
             unregisterReceiver(it)

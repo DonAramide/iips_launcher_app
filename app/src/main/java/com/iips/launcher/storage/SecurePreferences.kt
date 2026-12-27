@@ -133,6 +133,11 @@ object SecurePreferences {
     }
 
     fun getConfigUrl(context: Context): String {
+        // Hosted staging builds must always talk to the compiled staging host.
+        // A leftover lab config_url (e.g. 127.0.0.1:4010) breaks fleet last-seen.
+        if (com.iips.launcher.BuildConfig.HOSTED_STAGING) {
+            return com.iips.launcher.BuildConfig.DEFAULT_SERVER_URL
+        }
         val prefs = getEncryptedPrefs(context)
         val stored = prefs.getString("config_url", null)
         return when {
@@ -304,20 +309,17 @@ object SecurePreferences {
     }
 
     fun getTenantId(context: Context): String? {
+        // Prefer explicit UUID; never treat business name as a tenant id for command auth.
+        val explicit = getExplicitTenantId(context)
+        if (!explicit.isNullOrBlank()) return explicit
         val prefs = getEncryptedPrefs(context)
         val storedId = prefs.getString("tenant_id", null)
-        if (storedId.isNullOrEmpty() || storedId == "default") {
-            val bizName = getBusinessName(context)
-            if (!bizName.isNullOrEmpty()) {
-                return bizName
-            }
-        }
         return storedId ?: "default"
     }
 
     /**
      * Raw tenant_id from encrypted prefs only — no business-name / "default" fallback.
-     * Use for PDS enrollment; legacy telemetry may still call [getTenantId].
+     * Use for PDS enrollment and Path A command authorization.
      */
     fun getExplicitTenantId(context: Context): String? {
         val prefs = getEncryptedPrefs(context)
@@ -325,7 +327,40 @@ object SecurePreferences {
         if (storedId.isNullOrEmpty() || storedId.equals("default", ignoreCase = true)) {
             return null
         }
+        // Reject legacy business-name fallback values that are not UUIDs.
+        if (!storedId.matches(
+                Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"),
+            )
+        ) {
+            return null
+        }
         return storedId
+    }
+
+    /**
+     * Authoritative tenant for signed Quasar commands: encrypted prefs UUID, else
+     * PDS enrollment state file (heals prefs when missing after re-enroll).
+     */
+    fun resolveCommandTenantId(context: Context): String? {
+        getExplicitTenantId(context)?.let { return it }
+        return try {
+            val state = com.iips.launcher.security.pds.PdsEnrollmentStateStore(
+                java.io.File(context.filesDir, "pds_enrollment.state"),
+            ).current()
+            val fromPds = state?.tenantId?.trim().orEmpty()
+            if (fromPds.isNotEmpty() &&
+                fromPds.matches(
+                    Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"),
+                )
+            ) {
+                setTenantId(context, fromPds)
+                fromPds
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun hasExplicitTenantId(context: Context): Boolean {

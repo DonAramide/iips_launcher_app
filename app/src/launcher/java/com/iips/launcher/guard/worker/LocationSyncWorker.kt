@@ -5,22 +5,19 @@ import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.google.gson.Gson
-import com.iips.launcher.core.HardwareProvider
 import com.iips.launcher.guard.data.GuardEventDao
 import com.iips.launcher.guard.data.LocationReportDao
 import com.iips.launcher.network.ConfigService
-import com.iips.launcher.network.models.HeartbeatRequest
-import com.iips.launcher.network.models.LocationInfo
 import com.iips.launcher.network.models.MdmEventRequest
-import com.iips.launcher.security.TelemetryHmacSigner
 import com.iips.launcher.storage.SecurePreferences
-import com.iips.launcher.telemetry.TelemetryRepository
-import com.iips.launcher.telemetry.TelemetrySequenceManager
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import java.util.UUID
 
+/**
+ * Guard location / event sync.
+ * Gate F: must NOT smuggle recovery GPS through routine fleet heartbeat/batch.
+ * Location reports use POST /device/event with type LOCATION_REPORT.
+ */
 @HiltWorker
 class LocationSyncWorker @AssistedInject constructor(
     @Assisted context: Context,
@@ -28,9 +25,6 @@ class LocationSyncWorker @AssistedInject constructor(
     private val guardEventDao: GuardEventDao,
     private val locationReportDao: LocationReportDao,
     private val configService: ConfigService,
-    private val telemetryRepository: TelemetryRepository,
-    private val sequenceManager: TelemetrySequenceManager,
-    private val hmacSigner: TelemetryHmacSigner
 ) : CoroutineWorker(context, workerParams) {
 
     companion object {
@@ -85,7 +79,6 @@ class LocationSyncWorker @AssistedInject constructor(
         val token = SecurePreferences.getDeviceToken(context) ?: return Result.success()
 
         try {
-            // 1. Sync pending events
             val unsyncedEvents = guardEventDao.getUnsyncedEvents()
             if (unsyncedEvents.isNotEmpty()) {
                 Log.d(TAG, "Syncing ${unsyncedEvents.size} unsynced security events")
@@ -97,7 +90,7 @@ class LocationSyncWorker @AssistedInject constructor(
                     event.payloadJson?.let {
                         payload["details"] = it
                     }
-                    
+
                     val request = MdmEventRequest(type = event.eventType, payload = payload)
                     val response = configService.sendEvent("Bearer $token", request)
                     if (response.isSuccessful) {
@@ -109,61 +102,22 @@ class LocationSyncWorker @AssistedInject constructor(
                 guardEventDao.pruneSyncedEvents()
             }
 
-            // 2. Sync pending locations
             val unsyncedLocations = locationReportDao.getUnsyncedLocations()
             if (unsyncedLocations.isNotEmpty()) {
-                Log.d(TAG, "Syncing ${unsyncedLocations.size} unsynced location reports")
-                
-                val batteryInfo = HardwareProvider.getBatteryInfo(context)
-                val networkInfo = HardwareProvider.getNetworkInfo(context)
-                val simInfo = HardwareProvider.getSimInfo(context)
-                val simDetailsList = HardwareProvider.getSimDetails(context)
-                val deviceId = SecurePreferences.getDeviceId(context) ?: "unknown"
-                val tenantId = SecurePreferences.getTenantId(context) ?: "default"
-
-                // We chunk location reports to avoid huge payloads
-                val chunks = unsyncedLocations.chunked(50)
-                for (chunk in chunks) {
-                    val heartbeatRequests = chunk.map { report ->
-                        HeartbeatRequest(
-                            deviceId = deviceId,
-                            tenantId = tenantId,
-                            telemetrySeq = sequenceManager.getNextSequence(),
-                            batteryLevel = batteryInfo.level,
-                            isCharging = batteryInfo.charging,
-                            networkStatus = if (networkInfo.isConnected) networkInfo.type else "offline",
-                            uptime = android.os.SystemClock.elapsedRealtime() / 1000,
-                            location = LocationInfo(report.latitude, report.longitude),
-                            deviceTime = report.timestamp * 1000,
-                            isSimPresent = simInfo.isPresent,
-                            simOperator = simInfo.simOperator,
-                            simNetworkType = simInfo.simNetworkType,
-                            simDetails = simDetailsList,
-                            serialNumber = deviceId
-                        )
-                    }
-
-                    val gson = Gson()
-                    val payloadStr = gson.toJson(heartbeatRequests)
-                    val timestamp = (System.currentTimeMillis() / 1000).toString()
-                    val nonce = UUID.randomUUID().toString()
-                    val signature = hmacSigner.signPayload(payloadStr, token, timestamp, nonce)
-
-                    val response = telemetryRepository.sendHeartbeatBatch(
-                        token = token,
-                        signature = signature,
-                        timestamp = timestamp,
-                        nonce = nonce,
-                        requests = heartbeatRequests
+                Log.d(TAG, "Syncing ${unsyncedLocations.size} Guard location reports via device/event")
+                for (report in unsyncedLocations) {
+                    val payload = mapOf(
+                        "lat" to report.latitude,
+                        "lng" to report.longitude,
+                        "recorded_at" to report.timestamp,
+                        "purpose" to "guard_recovery",
                     )
-
+                    val request = MdmEventRequest(type = "LOCATION_REPORT", payload = payload)
+                    val response = configService.sendEvent("Bearer $token", request)
                     if (response.isSuccessful) {
-                        val ids = chunk.map { it.id }
-                        locationReportDao.markLocationsSynced(ids)
-                        SecurePreferences.getEncryptedPrefs(context).edit().putLong("last_telemetry_sync_time", System.currentTimeMillis()).apply()
+                        locationReportDao.markLocationsSynced(listOf(report.id))
                     } else {
-                        Log.e(TAG, "Failed to upload location chunk: code=${response.code()}")
-                        // Return retry if a batch sync fails
+                        Log.e(TAG, "Failed to upload location ${report.id}: code=${response.code()}")
                         return Result.retry()
                     }
                 }

@@ -48,7 +48,8 @@ class RemoteCommandExecutionEngine @Inject constructor(
     private val apkInstallManager: ApkInstallManager,
     private val broadcastRenderingEngine: BroadcastRenderingEngine,
     private val pathAAckDelivery: Lazy<PathAAckDelivery>,
-    private val pathAAckLifecycle: Lazy<PathAAckLifecycle>
+    private val pathAAckLifecycle: Lazy<PathAAckLifecycle>,
+    private val rolloutManager: Lazy<com.iips.launcher.deployment.RolloutManager>
 ) {
     companion object {
         private const val TAG = "RemoteCmdExecEngine"
@@ -377,6 +378,14 @@ class RemoteCommandExecutionEngine @Inject constructor(
                         }
                         context.startActivity(intent)
                     }
+                    "enterprise_rollout" -> {
+                        val verified = checkNotNull(gateDecision.claims)
+                        check(verified.type == "ENTERPRISE_ROLLOUT" && verified.commandId == commandId) {
+                            "Signed rollout command mismatch"
+                        }
+                        rolloutManager.get().handleRolloutCommand(verified)
+                        finalMessage = "Manifest-bound rollout initiated."
+                    }
                     "ota_trigger" -> {
                         Log.i(TAG, "Delegating verified payload frame directly to OtaRuntimeCoordinator convergence pipes.")
                         val payload = root.get("payload")?.let { if (it.isJsonPrimitive) it.asString else it.toString() }
@@ -497,20 +506,47 @@ class RemoteCommandExecutionEngine @Inject constructor(
                             errorCode = "ERR_BAD_PAYLOAD"
                         }
                     }
-                    "general" -> {
-                        val title = root.getAsJsonPrimitive("title")?.asString ?: "System Alert"
-                        val message = root.getAsJsonPrimitive("message")?.asString ?: ""
-                        val severity = root.getAsJsonPrimitive("severity")?.asString ?: "info"
-                        val broadcastPayload = BroadcastPayload(
-                            broadcastId = "gen-${System.currentTimeMillis()}",
-                            tenantId = SecurePreferences.getTenantId(context),
-                            severity = severity,
-                            launcherMode = BroadcastRenderingEngine.MODE_BANNER,
-                            title = title,
-                            message = message,
-                            requiresAcknowledgement = true
-                        )
-                        broadcastRenderingEngine.dispatchBroadcast(gson.toJson(broadcastPayload))
+                    "general", "push_notification", "critical_alert" -> {
+                        val nested = root.getAsJsonObject("payload")
+                        fun text(key: String, fallback: String = ""): String =
+                            nested?.getAsJsonPrimitive(key)?.asString
+                                ?: root.getAsJsonPrimitive(key)?.asString
+                                ?: fallback
+                        val title = text("title", "System Alert")
+                        val message = text("message")
+                        val severity = text("severity", "info")
+                        val blocking = type == "critical_alert" ||
+                            nested?.getAsJsonPrimitive("blocking")?.asBoolean == true ||
+                            root.getAsJsonPrimitive("blocking")?.asBoolean == true ||
+                            severity.equals("critical", ignoreCase = true)
+                        if (message.isBlank()) {
+                            successStatus = "FAILED"
+                            finalMessage = "Notification message is empty."
+                            errorCode = "ERR_BAD_PAYLOAD"
+                        } else {
+                            val broadcastPayload = BroadcastPayload(
+                                broadcastId = commandId ?: "gen-${System.currentTimeMillis()}",
+                                tenantId = SecurePreferences.getTenantId(context),
+                                severity = severity,
+                                launcherMode = if (blocking) {
+                                    BroadcastRenderingEngine.MODE_BLOCKING
+                                } else {
+                                    BroadcastRenderingEngine.MODE_BANNER
+                                },
+                                title = title,
+                                message = message,
+                                requiresAcknowledgement = true
+                            )
+                            broadcastRenderingEngine.dispatchBroadcast(gson.toJson(broadcastPayload))
+                            // Also surface a toast so merchants notice even if banner overlay is missed
+                            withContext(Dispatchers.Main) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "$title\n$message",
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
                     }
                     "location_request" -> {
                         reportCurrentLocation(commandId, requestId, reservationId)
@@ -579,7 +615,8 @@ class RemoteCommandExecutionEngine @Inject constructor(
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         val admin = DeviceAdminReceiver.getComponentName(context)
         val assignedDeviceId = SecurePreferences.getDeviceId(context)
-        val assignedTenantId = SecurePreferences.getTenantId(context)
+        // Never use business-name fallback — that caused TENANT_SCOPE_MISMATCH on KYC pushes.
+        val assignedTenantId = SecurePreferences.resolveCommandTenantId(context)
         val deviceState = SecurePreferences.getDeviceState(context)
         val isEnrolled = !assignedDeviceId.isNullOrBlank() && !SecurePreferences.getDeviceToken(context).isNullOrBlank()
 

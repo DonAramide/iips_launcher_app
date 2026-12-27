@@ -60,6 +60,15 @@ class PdsManifestVerifier(
             "terminal_assignment_ref"
         )
 
+        const val APP_POCKET_APPS_KEY = "approved_app_pocket_apps"
+        private const val MAX_APP_POCKET_APPS = 10
+        private val SHA256_HEX = Regex("^[0-9a-f]{64}$")
+        private val PACKAGE_NAME = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$")
+
+        /** Payment and launcher components keep their own attestation-gated manifest roles. */
+        private fun isAppPocketReservedPackage(pkg: String): Boolean =
+            pkg == "com.iips.dotroid" || pkg == "com.dotroid.ee" || pkg.startsWith("com.dotroid.ee.adapter.")
+
         fun assertNoProhibitedManifestMaterial(node: Any?, path: String = "manifest") {
             when (node) {
                 null -> return
@@ -142,7 +151,8 @@ class PdsManifestVerifier(
         val manifestVersion: Long,
         val protocolVersion: Long,
         val tenantId: String,
-        val terminalAssignmentRef: Map<String, Any?>?
+        val terminalAssignmentRef: Map<String, Any?>?,
+        val approvedAppPocketApps: List<Map<String, Any?>> = emptyList()
     )
 
     data class Outcome(
@@ -313,9 +323,14 @@ class PdsManifestVerifier(
 
     @Suppress("UNCHECKED_CAST")
     private fun validateCanonicalManifestClaims(obj: Map<String, Any?>): CanonicalManifestClaims {
-        val keys = obj.keys.sorted()
+        val keys = obj.keys.filter { it != APP_POCKET_APPS_KEY }.sorted()
         if (keys.size != REQUIRED_CLAIM_KEYS.size || keys != REQUIRED_CLAIM_KEYS) {
             throw IllegalArgumentException("Manifest claims keys mismatch")
+        }
+        val appPocketApps = if (obj.containsKey(APP_POCKET_APPS_KEY)) {
+            validateAppPocketApps(obj[APP_POCKET_APPS_KEY])
+        } else {
+            emptyList()
         }
         if (obj["alg"] != "ES256") {
             throw IllegalArgumentException("Unsupported manifest signature algorithm")
@@ -394,8 +409,43 @@ class PdsManifestVerifier(
             manifestVersion = manifestVersion,
             protocolVersion = MANIFEST_PROTOCOL_VERSION,
             tenantId = reqStr("tenant_id"),
-            terminalAssignmentRef = obj["terminal_assignment_ref"] as? Map<String, Any?>
+            terminalAssignmentRef = obj["terminal_assignment_ref"] as? Map<String, Any?>,
+            approvedAppPocketApps = appPocketApps
         )
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun validateAppPocketApps(raw: Any?): List<Map<String, Any?>> {
+        val list = raw as? List<*>
+            ?: throw IllegalArgumentException("$APP_POCKET_APPS_KEY must be an array")
+        if (list.isEmpty() || list.size > MAX_APP_POCKET_APPS) {
+            throw IllegalArgumentException("$APP_POCKET_APPS_KEY must contain 1..$MAX_APP_POCKET_APPS entries")
+        }
+        val seen = HashSet<String>()
+        return list.map { item ->
+            val entry = item as? Map<String, Any?>
+                ?: throw IllegalArgumentException("$APP_POCKET_APPS_KEY entries must be objects")
+            if (entry.keys.sorted() != listOf("apk_sha256", "package_name", "signer_cert_sha256", "version_code")) {
+                throw IllegalArgumentException("$APP_POCKET_APPS_KEY entry keys mismatch")
+            }
+            val pkg = entry["package_name"] as? String
+            if (pkg == null || !PACKAGE_NAME.matches(pkg) || isAppPocketReservedPackage(pkg) || !seen.add(pkg)) {
+                throw IllegalArgumentException("Unauthorized App Pocket package \"$pkg\"")
+            }
+            val versionCode = entry["version_code"] as? Long
+            if (versionCode == null || versionCode < 1L) {
+                throw IllegalArgumentException("App Pocket version_code must be an integer >= 1")
+            }
+            val sha = entry["apk_sha256"] as? String
+            if (sha == null || !SHA256_HEX.matches(sha)) {
+                throw IllegalArgumentException("App Pocket apk_sha256 must be 64 lowercase hex chars")
+            }
+            val signers = entry["signer_cert_sha256"] as? List<*>
+            if (signers.isNullOrEmpty() || !signers.all { it is String && SHA256_HEX.matches(it) }) {
+                throw IllegalArgumentException("App Pocket signer_cert_sha256 must be non-empty 64-hex digests")
+            }
+            entry
+        }
     }
 
     private fun claimsToCanonicalMap(obj: Map<String, Any?>): Map<String, Any?> {

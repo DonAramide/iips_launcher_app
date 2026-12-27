@@ -40,6 +40,44 @@ class DeviceEnrollmentManager @Inject constructor(
     private val configService: ConfigService
 ) {
 
+    suspend fun refreshHostedParametersForRegisteredDevice() {
+        if (!com.iips.launcher.BuildConfig.HOSTED_STAGING) return
+        PdsEnrollmentProcessLock.runExclusive {
+            withContext(Dispatchers.IO) {
+                if (!SecurePreferences.isRegistered(context)) return@withContext
+                val stateStore = PdsEnrollmentStateStore(File(context.filesDir, "pds_enrollment.state"))
+                val state = stateStore.current() ?: return@withContext
+                if (!state.pdsEnrollmentComplete || !state.mdmRegistrationComplete ||
+                    SecurePreferences.getDeviceId(context) != state.deviceId
+                ) return@withContext
+                syncParameters(stateStore)
+            }
+        }
+    }
+
+
+    private suspend fun syncParameters(stateStore: PdsEnrollmentStateStore) {
+        if (!com.iips.launcher.BuildConfig.HOSTED_STAGING) return
+        val state = requireNotNull(stateStore.current()) { "Missing enrollment identity" }
+        require(state.tenantId == SecurePreferences.getExplicitTenantId(context)) { "Enrollment tenant mismatch" }
+        val serial = requireNotNull(com.iips.launcher.security.SecurityUtils.getHardwareSerialNumber(context)) {
+            "Hardware serial unavailable. Check phone permission."
+        }
+        val signed = com.iips.launcher.security.pds.HostedParameters.fetch(
+            context, configService, state, com.iips.launcher.security.pds.PdsDeviceKeyManager(), serial, Build.MODEL
+        )
+        val file = android.util.AtomicFile(File(context.noBackupFilesDir, "pds_parameters.jws"))
+        val stream = file.startWrite()
+        try {
+            stream.write(signed.toByteArray())
+            file.finishWrite(stream)
+        } catch (e: Exception) {
+            file.failWrite(stream)
+            throw e
+        }
+        Log.i(TAG, "Signed staging parameters verified against tenant, device, model and hardware serial")
+    }
+
     suspend fun enrollIfNeeded(enrollmentToken: String? = null, agentCode: String? = null): Boolean =
         PdsEnrollmentProcessLock.runExclusive {
             enrollIfNeededExclusive(enrollmentToken, agentCode)
@@ -75,6 +113,7 @@ class DeviceEnrollmentManager @Inject constructor(
                     throw PdsServerIdentityMissingException(pdsState.deviceId)
                 }
             }
+            syncParameters(stateStore)
             return@withContext true
         }
         if (SecurePreferences.isRegistered(context) && !pdsDone) {
@@ -166,6 +205,10 @@ class DeviceEnrollmentManager @Inject constructor(
             )
             SecurePreferences.setDeviceId(context, outcome.persistedDeviceId)
             SecurePreferences.setDeviceToken(context, outcome.accessToken)
+            stateStore.current()?.tenantId?.trim()?.takeIf { it.isNotEmpty() }?.let { enrolledTenant ->
+                SecurePreferences.setTenantId(context, enrolledTenant)
+            }
+            syncParameters(stateStore)
             Log.i(TAG, "Enrollment successful: ${outcome.persistedDeviceId}")
             return@withContext true
         } catch (e: Exception) {

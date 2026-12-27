@@ -24,6 +24,7 @@ object PdsDebugCredentialImport {
     private const val TAG = "PdsDebugCredImport"
     const val IMPORT_DIR = "pds_import"
     const val PENDING_TOKEN_FILE = "enrollment_token.pending"
+    const val PENDING_ACCESS_TOKEN_FILE = "access_token.pending"
     const val STATUS_FILE = "import_status.txt"
 
     @JvmStatic
@@ -32,6 +33,7 @@ object PdsDebugCredentialImport {
             return
         }
         val dir = File(context.filesDir, IMPORT_DIR)
+        importAccessTokenIfPending(context, dir)
         val pending = File(dir, PENDING_TOKEN_FILE)
         if (!pending.isFile) {
             ensureTenantSeed(context)
@@ -79,6 +81,34 @@ object PdsDebugCredentialImport {
             } catch (_: Exception) {
             }
             writeStatus(context, pendingExisted = true, tokenImported = false, error = e.javaClass.simpleName)
+        }
+    }
+
+    /**
+     * HIL recovery: ADB-pipe a freshly minted Dotroid JWT into
+     * `files/pds_import/access_token.pending` so Path A / telemetry can auth
+     * without a full wipe/re-enroll when the stored access_token is rejected.
+     */
+    private fun importAccessTokenIfPending(context: Context, dir: File) {
+        val pending = File(dir, PENDING_ACCESS_TOKEN_FILE)
+        if (!pending.isFile) return
+        try {
+            val token = pending.readText(Charsets.UTF_8).trim()
+            if (token.isEmpty()) {
+                Log.w(TAG, "Pending access token file empty; deleting")
+                secureDelete(pending)
+                return
+            }
+            SecurePreferences.setDeviceToken(context, token)
+            secureDelete(pending)
+            val present = !SecurePreferences.getDeviceToken(context).isNullOrBlank()
+            Log.i(TAG, "Debug access token handoff consumed (access_token_present=$present)")
+        } catch (e: Exception) {
+            Log.e(TAG, "Debug access token handoff failed: ${e.javaClass.simpleName}")
+            try {
+                secureDelete(pending)
+            } catch (_: Exception) {
+            }
         }
     }
 

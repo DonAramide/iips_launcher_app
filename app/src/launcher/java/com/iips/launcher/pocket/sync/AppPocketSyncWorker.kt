@@ -6,7 +6,9 @@ import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.*
 import com.iips.launcher.data.AppDatabase
+import com.iips.launcher.install.ManifestBoundCatalogInstaller
 import com.iips.launcher.network.ConfigService
+import com.iips.launcher.network.models.AppCatalogResponse
 import com.iips.launcher.network.models.AppPocketAuditRequest
 import com.iips.launcher.pocket.data.AppPocketEntity
 import com.iips.launcher.storage.SecurePreferences
@@ -21,12 +23,16 @@ class AppPocketSyncWorker @AssistedInject constructor(
     @Assisted private val context: Context,
     @Assisted workerParams: WorkerParameters,
     private val database: AppDatabase,
-    private val configService: ConfigService
+    private val configService: ConfigService,
+    private val catalogInstaller: ManifestBoundCatalogInstaller
 ) : CoroutineWorker(context, workerParams) {
 
     companion object {
         private const val TAG = "AppPocketSyncWorker"
         private const val UNIQUE_WORK_NAME = "com.iips.launcher.pocket.sync.APP_POCKET_SYNC"
+        private val AUTO_INSTALLABLE_STATUSES = setOf(
+            "PENDING", "APPROVED", "AWAITING_APPROVAL", "UPDATE_AVAILABLE", "REMOVED",
+        )
 
         fun enqueue(context: Context) {
             val constraints = Constraints.Builder()
@@ -101,6 +107,7 @@ class AppPocketSyncWorker @AssistedInject constructor(
             if (response.isSuccessful) {
                 val catalog = response.body() ?: emptyList()
                 val pm = context.packageManager
+                val pendingAutoInstall = mutableListOf<Pair<AppCatalogResponse, String>>()
 
                 for (catalogApp in catalog) {
                     val resolvedPackageName = com.iips.launcher.storage.SecurePreferences.resolveMdmPackage(context, catalogApp.packageName)
@@ -126,8 +133,15 @@ class AppPocketSyncWorker @AssistedInject constructor(
                     val targetStatus = when {
                         isInstalled && hasUpdate -> "UPDATE_AVAILABLE"
                         isInstalled -> "INSTALLED"
-                        localApp != null -> localApp.status
-                        else -> "PENDING"
+                        localApp == null || localApp.status == "INSTALLED" -> "PENDING"
+                        else -> localApp.status
+                    }
+
+                    // Apps Quasar assigns are auto-installed after sync when the
+                    // signed manifest authorizes them (checked again, fail-closed,
+                    // inside the installer). Explicitly rejected apps stay manual.
+                    if ((!isInstalled || hasUpdate) && targetStatus in AUTO_INSTALLABLE_STATUSES) {
+                        pendingAutoInstall += catalogApp to resolvedPackageName
                     }
 
                     val updatedApp = AppPocketEntity(
@@ -158,6 +172,33 @@ class AppPocketSyncWorker @AssistedInject constructor(
                     pocketDao.insertApp(updatedApp)
                 }
                 Log.i(TAG, "Successfully synced app catalog: ${catalog.size} items.")
+
+                try {
+                    val accepted = catalogInstaller.autoInstallPending(context, pendingAutoInstall) { pkg, dlStatus, progress ->
+                        val existing = pocketDao.getApp(pkg) ?: return@autoInstallPending
+                        if (existing.status != "INSTALLED") {
+                            pocketDao.insertApp(
+                                existing.copy(
+                                    downloadStatus = dlStatus,
+                                    downloadProgress = progress,
+                                ),
+                            )
+                        }
+                    }
+                    for (packageName in accepted) {
+                        val existing = pocketDao.getApp(packageName) ?: continue
+                        if (existing.status != "INSTALLED") {
+                            pocketDao.insertApp(existing.copy(status = "APPROVED"))
+                        }
+                    }
+                    if (accepted.isNotEmpty()) {
+                        Log.i(TAG, "Auto-install requested for: ${accepted.joinToString()}")
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Auto-install after sync failed", e)
+                }
             } else {
                 Log.w(TAG, "Failed to fetch app catalog: ${response.code()}")
                 return@withContext Result.retry()

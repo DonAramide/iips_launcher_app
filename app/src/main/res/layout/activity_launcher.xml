@@ -255,7 +255,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:text="Request Location Authorization"
+                android:text="Request to approve this location"
                 app:cornerRadius="8dp" />
 
             <TextView
@@ -480,12 +480,13 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />
 
-    <!-- Persistent Taskbar Layout -->
+    <!-- Persistent Taskbar — flush to layout bottom -->
     <include
         android:id="@+id/taskbar_layout"
         layout="@layout/activity_taskbar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="56dp"
+        android:layout_margin="0dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent" />

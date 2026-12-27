@@ -16,7 +16,8 @@ import okhttp3.*
 import com.iips.launcher.network.ConfigService
 import com.iips.launcher.security.TelemetryHmacSigner
 import com.iips.launcher.telemetry.TelemetrySequenceManager
-import kotlinx.coroutines.tasks.await
+import com.iips.launcher.location.CallHomeLocationReporter
+import com.iips.launcher.location.DeviceLocationResolver
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
@@ -24,11 +25,6 @@ import javax.inject.Singleton
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.random.Random
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
-import com.google.android.gms.location.LocationRequest
-import com.google.android.gms.location.LocationCallback
-import com.google.android.gms.location.LocationResult
 
 /**
  * PHASE 1 — RUNTIME CONNECTION MANAGER
@@ -81,6 +77,7 @@ class DotroidRuntimeConnectionManager @Inject constructor(
      * Initializes the convergence connection layer safely.
      */
     fun startConnection() {
+        DeviceLocationResolver.ensureStarted(context)
         scope.launch {
             establishWebSocket()
         }
@@ -225,33 +222,20 @@ class DotroidRuntimeConnectionManager @Inject constructor(
     }
 
     private fun sendLocationReportDuringHeartbeat() {
-        val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
-        try {
-            fusedLocationClient.lastLocation.addOnSuccessListener { location ->
+        scope.launch {
+            try {
+                val location = DeviceLocationResolver.current(context)
                 if (location != null) {
                     transmitLocationReport(location.latitude, location.longitude, location.accuracy)
+                    Log.i(TAG, "Heartbeat LOCATION_REPORT ${location.latitude},${location.longitude} provider=${location.provider}")
                 } else {
-                    val locationRequest = LocationRequest.Builder(
-                        Priority.PRIORITY_HIGH_ACCURACY, 1000L
-                    ).setMaxUpdates(1).build()
-
-                    val callback = object : LocationCallback() {
-                        override fun onLocationResult(result: LocationResult) {
-                            val loc = result.lastLocation
-                            if (loc != null) {
-                                transmitLocationReport(loc.latitude, loc.longitude, loc.accuracy)
-                            }
-                        }
-                    }
-                    fusedLocationClient.requestLocationUpdates(
-                        locationRequest, callback, android.os.Looper.getMainLooper()
-                    )
+                    Log.w(TAG, "Failed to get location for heartbeat report")
                 }
-            }.addOnFailureListener { e ->
+            } catch (e: SecurityException) {
+                Log.e(TAG, "Permission missing for heartbeat location request", e)
+            } catch (e: Exception) {
                 Log.e(TAG, "Failed to get location for heartbeat report", e)
             }
-        } catch (e: SecurityException) {
-            Log.e(TAG, "Permission missing for heartbeat location request", e)
         }
     }
 
@@ -327,11 +311,9 @@ class DotroidRuntimeConnectionManager @Inject constructor(
             val deviceId = SecurePreferences.getDeviceId(context) ?: return false
             val tenantId = SecurePreferences.getTenantId(context) ?: "default"
             
-            val locationInfo = fetchCurrentLocationForFallback()
             val batteryInfo = com.iips.launcher.core.HardwareProvider.getBatteryInfo(context)
             val networkInfo = com.iips.launcher.core.HardwareProvider.getNetworkInfo(context)
             val simInfo = com.iips.launcher.core.HardwareProvider.getSimInfo(context)
-            val simDetailsList = com.iips.launcher.core.HardwareProvider.getSimDetails(context)
 
             val request = HeartbeatRequest(
                 deviceId = deviceId,
@@ -341,30 +323,27 @@ class DotroidRuntimeConnectionManager @Inject constructor(
                 isCharging = batteryInfo.charging,
                 networkStatus = if (networkInfo.isConnected) networkInfo.type else "offline",
                 uptime = com.iips.launcher.core.HardwareProvider.getUptimeSeconds(),
-                location = locationInfo,
+                // Gate F: routine fleet plane — no GPS; no IMSI/ICCID/phone.
+                location = null,
                 deviceTime = System.currentTimeMillis(),
                 isSimPresent = simInfo.isPresent,
                 simOperator = simInfo.simOperator,
                 simNetworkType = simInfo.simNetworkType,
-                simDetails = simDetailsList,
-                serialNumber = com.iips.launcher.security.SecurityUtils.getSerialNumber(context)
+                simDetails = emptyList(),
+                serialNumber = com.iips.launcher.security.SecurityUtils.getSerialNumber(context),
+                storageFreePercent = com.iips.launcher.core.HardwareProvider.getStorageFreePercent(context),
+                ramFreePercent = com.iips.launcher.core.HardwareProvider.getRamFreePercent(context),
+                cpuFreePercent = com.iips.launcher.core.HardwareProvider.getCpuFreePercent(),
             )
-
-            val timestamp = (System.currentTimeMillis() / 1000).toString()
-            val nonce = java.util.UUID.randomUUID().toString()
-            val requestJson = gson.toJson(request)
-            val signature = telemetryHmacSigner.signPayload(requestJson, token, timestamp, nonce)
 
             val response = configService.sendHeartbeat(
                 authHeader = "Bearer $token",
-                signature = signature,
-                timestamp = timestamp,
-                nonce = nonce,
                 request = request
             )
 
             if (response.isSuccessful) {
                 Log.d(TAG, "Fallback HTTP Heartbeat sent successfully.")
+                CallHomeLocationReporter.reportOverHttp(context, configService)
                 true
             } else {
                 Log.e(TAG, "Fallback HTTP Heartbeat failed (code: ${response.code()})")
@@ -373,29 +352,6 @@ class DotroidRuntimeConnectionManager @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "Error sending fallback HTTP heartbeat", e)
             false
-        }
-    }
-
-    private suspend fun fetchCurrentLocationForFallback(): com.iips.launcher.network.models.LocationInfo? {
-        return withContext(Dispatchers.IO) {
-            try {
-                val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
-                val location = fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null).await()
-                if (location != null) {
-                    com.iips.launcher.network.models.LocationInfo(lat = location.latitude, lng = location.longitude)
-                } else {
-                    val lastKnown = fusedLocationClient.lastLocation.await()
-                    if (lastKnown != null) {
-                        com.iips.launcher.network.models.LocationInfo(lastKnown.latitude, lastKnown.longitude)
-                    } else {
-                        null
-                    }
-                }
-            } catch (e: SecurityException) {
-                null
-            } catch (e: Exception) {
-                null
-            }
         }
     }
 

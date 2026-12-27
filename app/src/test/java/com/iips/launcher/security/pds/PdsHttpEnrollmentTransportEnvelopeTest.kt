@@ -69,6 +69,10 @@ class PdsHttpEnrollmentTransportEnvelopeTest {
             tenantId: String,
             enrollmentToken: String
         ): Response<QuasarApiEnvelope<PdsDeviceIdentityStatusResponse>> = error("unused")
+        override suspend fun registerInstituteTerminal(request: com.iips.launcher.network.models.InstituteTerminalRegistrationRequest) = error("unused")
+        override suspend fun signedParameters(deviceId: String, tenantId: String, signature: String) = error("unused")
+        override suspend fun fetchPdsManifest(deviceId: String, tenantId: String, signature: String) = error("unused")
+        override suspend fun reportPdsManifestStatus(signature: String, body: okhttp3.RequestBody) = error("unused")
         override suspend fun fetchPolicy(authHeader: String) = error("unused")
         override suspend fun pollPathACommands(authHeader: String) = error("unused")
         override suspend fun ackPathACommand(
@@ -79,17 +83,11 @@ class PdsHttpEnrollmentTransportEnvelopeTest {
         override suspend fun getDevicePolicy(deviceId: String) = error("unused")
         override suspend fun sendHeartbeat(
             authHeader: String,
-            signature: String,
-            timestamp: String,
-            nonce: String,
             request: com.iips.launcher.network.models.HeartbeatRequest
         ) = error("unused")
         override suspend fun sendHeartbeatBatch(
             authHeader: String,
-            signature: String,
-            timestamp: String,
-            nonce: String,
-            requests: List<com.iips.launcher.network.models.HeartbeatRequest>
+            body: com.iips.launcher.network.models.HeartbeatBatchRequest
         ) = error("unused")
         override suspend fun sendEvent(
             authHeader: String,
@@ -101,6 +99,7 @@ class PdsHttpEnrollmentTransportEnvelopeTest {
             inventory: Map<String, Any>
         ) = error("unused")
         override suspend fun fetchAppCatalog(authHeader: String) = error("unused")
+        override suspend fun downloadAppPocketApk(appId: String, authHeader: String) = error("unused")
         override suspend fun reportAppPocketAudits(
             authHeader: String,
             audits: List<com.iips.launcher.network.models.AppPocketAuditRequest>

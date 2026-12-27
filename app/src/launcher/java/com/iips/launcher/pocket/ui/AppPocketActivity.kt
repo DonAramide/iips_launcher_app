@@ -17,6 +17,7 @@ import com.google.android.material.tabs.TabLayout
 import com.iips.launcher.R
 import com.iips.launcher.data.AppDatabase
 import com.iips.launcher.databinding.ActivityAppPocketBinding
+import com.iips.launcher.install.ManifestBoundCatalogInstaller
 import com.iips.launcher.install.PackageInstallManager
 import com.iips.launcher.pocket.AppPocketApprovalManager
 import com.iips.launcher.pocket.data.AppPocketEntity
@@ -41,6 +42,9 @@ class AppPocketActivity : AppCompatActivity() {
 
     @Inject
     lateinit var packageInstallManager: PackageInstallManager
+
+    @Inject
+    lateinit var catalogInstaller: ManifestBoundCatalogInstaller
 
     @Inject
     lateinit var remoteCommandEngine: com.iips.launcher.convergence.RemoteCommandExecutionEngine
@@ -153,30 +157,9 @@ class AppPocketActivity : AppCompatActivity() {
                     }
                 }
                 "APPROVED", "REMOVED" -> {
-                    val path = app.apkPath
-                    if (path != null) {
-                        val file = File(path)
-                        if (file.exists()) {
-                            // Fail-closed: unsigned / hash-only installs are prohibited.
-                            // App Pocket must supply a verified SPEC-04 manifest JWS before install.
-                            withContext(Dispatchers.Main) {
-                                Toast.makeText(
-                                    this@AppPocketActivity,
-                                    "Install blocked: signed PDS manifest required",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        } else {
-                            withContext(Dispatchers.Main) {
-                                Toast.makeText(this@AppPocketActivity, "APK file not found: $path", Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    } else {
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(this@AppPocketActivity, "APK path is null", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                    installApprovedApp(app)
                 }
+
                 "REJECTED" -> {
                     approvalManager.requestApproval(app.packageName, "operator_user_1")
                     withContext(Dispatchers.Main) {
@@ -202,6 +185,30 @@ class AppPocketActivity : AppCompatActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private suspend fun installApprovedApp(app: AppPocketEntity) {
+        var temporaryApk: File? = null
+        val message = try {
+            val manifest = catalogInstaller.fetchInstallManifest(this)
+            val file = app.apkPath?.let(::File)?.takeIf { it.isFile }
+                ?: File.createTempFile("app-pocket-", ".apk", cacheDir).also {
+                    temporaryApk = it
+                    catalogInstaller.downloadAssignedApk(this, app.packageName, app.versionCode, it)
+                }
+            val result = packageInstallManager.installPackage(file, app.packageName, manifest)
+            if (result.accepted) "Install requested" else result.reason ?: "Install rejected"
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            android.util.Log.w("AppPocket", "Install request failed: ${failure.javaClass.simpleName}")
+            "Could not fetch the assigned APK or its signed manifest"
+        } finally {
+            temporaryApk?.delete()
+        }
+        withContext(Dispatchers.Main) {
+            Toast.makeText(this@AppPocketActivity, message, Toast.LENGTH_LONG).show()
         }
     }
 
