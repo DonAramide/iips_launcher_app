@@ -6,6 +6,10 @@
         android:title="@string/settings"
         android:icon="@android:drawable/ic_menu_preferences"
         app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/action_gps_diagnostics"
+        android:title="GPS diagnostics"
+        app:showAsAction="never" />
 </menu>
 
 

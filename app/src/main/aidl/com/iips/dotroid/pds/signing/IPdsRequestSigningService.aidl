@@ -40,4 +40,13 @@ interface IPdsRequestSigningService {
      * Does not promote trust tier or grant financial capabilities.
      */
     Bundle lifecycleRefresh(in Bundle request);
+
+    /**
+     * Isolated engineering TEST transaction. REGISTERED devices may call this.
+     * Never carries PAN, track, PIN or processor credentials. Outcome is TEST_REQUEST_ACCEPTED.
+     */
+    Bundle engineeringTestTransaction(in Bundle request);
+
+    /** Status retrieval for an isolated engineering TEST request. */
+    Bundle engineeringTestTransactionStatus(in Bundle request);
 }

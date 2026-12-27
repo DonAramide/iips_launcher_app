@@ -6,6 +6,8 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.iips.launcher.core.HardwareProvider
+import com.iips.launcher.location.CallHomeLocationReporter
+import com.iips.launcher.network.ConfigService
 import com.iips.launcher.network.models.HeartbeatRequest
 import com.iips.launcher.storage.SecurePreferences
 import com.iips.launcher.telemetry.TelemetryManager
@@ -25,6 +27,7 @@ class TelemetryWorker @AssistedInject constructor(
     private val repository: TelemetryRepository,
     private val sequenceManager: TelemetrySequenceManager,
     private val telemetryManager: TelemetryManager,
+    private val configService: ConfigService,
 ) : CoroutineWorker(context, workerParams) {
 
     companion object {
@@ -59,6 +62,7 @@ class TelemetryWorker @AssistedInject constructor(
                 Log.w(TAG, "Device not registered, skipping heartbeat")
                 return Result.success()
             }
+            com.iips.launcher.location.DeviceLocationResolver.ensureStarted(context)
 
             if (SecurePreferences.getDeviceId(context) == null) return Result.success()
             val token = SecurePreferences.getDeviceToken(context) ?: return Result.success()
@@ -81,6 +85,7 @@ class TelemetryWorker @AssistedInject constructor(
                     .apply()
                 // Drain again in case new offline rows arrived.
                 telemetryManager.flushOfflineQueue()
+                CallHomeLocationReporter.reportOverHttp(context, configService)
             } else if (response.code() == 401 || response.code() == 403) {
                 Log.e(TAG, "Heartbeat auth rejected (${response.code()}); not retrying payload")
                 return Result.success()

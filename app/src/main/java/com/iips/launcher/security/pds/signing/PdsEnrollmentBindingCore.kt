@@ -61,6 +61,7 @@ class PdsEnrollmentBindingCore(
             requestNonce = requestNonce,
             required = RESTRICTED_CONFIGURATION_FIELDS,
             canonical = ::canonicalRestrictedTerminalConfiguration,
+            allowRegistered = true,
         )
 
     private fun consume(
@@ -68,6 +69,7 @@ class PdsEnrollmentBindingCore(
         requestNonce: String,
         required: List<String>,
         canonical: (Map<String, String>) -> String,
+        allowRegistered: Boolean = false,
     ): Result {
         if (!NONCE.matches(requestNonce)) return Result.Refused(PdsSigningContract.STATUS_REQUEST_REJECTED)
         val state = try {
@@ -78,7 +80,13 @@ class PdsEnrollmentBindingCore(
         if (!state.pdsEnrollmentComplete || state.deviceId.isBlank() || state.deviceKeyId.isBlank()) {
             return Result.Refused(PdsSigningContract.STATUS_NOT_ENROLLED)
         }
-        if (state.lifecycleState != ACTIVE) return Result.Refused(PdsSigningContract.STATUS_DEVICE_NOT_ACTIVE)
+        if (allowRegistered) {
+            if (state.lifecycleState !in setOf("REGISTERED", ACTIVE, "LOCKED")) {
+                return Result.Refused(PdsSigningContract.STATUS_DEVICE_NOT_ACTIVE)
+            }
+        } else if (state.lifecycleState != ACTIVE) {
+            return Result.Refused(PdsSigningContract.STATUS_DEVICE_NOT_ACTIVE)
+        }
         val fingerprint = runCatching { signer.publicKeyFingerprintSha256() }.getOrNull()
             ?: return Result.Refused(PdsSigningContract.STATUS_KEY_UNAVAILABLE)
         if (!fingerprint.equals(state.publicKeyFingerprintSha256.trim(), ignoreCase = true)) {
@@ -111,8 +119,9 @@ class PdsEnrollmentBindingCore(
         val fields = parseFlatJson(unwrapEnvelope(fetched.body)) ?: return Result.Refused(STATUS_BINDING_REJECTED)
         for (key in required) {
             val value = fields[key]
-            val optionalBlank = path == PATH_RESTRICTED_TERMINAL_CONFIGURATION &&
-                (key == "institution_display_name" || key == "display_currency")
+            val optionalBlank = (path == PATH_RESTRICTED_TERMINAL_CONFIGURATION &&
+                (key == "institution_display_name" || key == "display_currency")) ||
+                (path == PATH_TERMINAL_PAYMENT_CONFIGURATION && key.startsWith("secondary_"))
             if (value == null || (!optionalBlank && value.isBlank())) {
                 return Result.Refused(STATUS_BINDING_REJECTED)
             }
@@ -186,7 +195,9 @@ class PdsEnrollmentBindingCore(
         private val PAYMENT_CONFIGURATION_FIELDS = listOf(
             "binding_version", "device_id", "tenant_id", "assignment_id", "terminal_id", "merchant_id",
             "default_currency", "allowed_currencies", "allowed_transaction_types",
-            "processor_routing_profile", "primary_processor", "transaction_limit_minor",
+            "processor_routing_profile", "primary_processor", "secondary_processor",
+            "secondary_assignment_id", "secondary_terminal_id", "secondary_merchant_id",
+            "transaction_limit_minor",
             "payment_enablement_status", "configuration_version", "environment",
             "device_trust_eligibility", "financial_execution", "issued_at_epoch_ms",
             "expires_at_epoch_ms", "request_nonce", "quasar_binding_sha256",
@@ -240,7 +251,7 @@ class PdsEnrollmentBindingCore(
         ).joinToString("\n")
 
         fun canonicalPaymentConfiguration(f: Map<String, String>): String = listOf(
-            "pds-term-paycfg-v1",
+            "pds-term-paycfg-v2",
             "binding_version=${f["binding_version"]}",
             "device_id=${f["device_id"]}",
             "tenant_id=${f["tenant_id"]}",
@@ -252,6 +263,10 @@ class PdsEnrollmentBindingCore(
             "allowed_transaction_types=${f["allowed_transaction_types"]}",
             "processor_routing_profile=${f["processor_routing_profile"]}",
             "primary_processor=${f["primary_processor"]}",
+            "secondary_processor=${f["secondary_processor"]}",
+            "secondary_assignment_id=${f["secondary_assignment_id"]}",
+            "secondary_terminal_id=${f["secondary_terminal_id"]}",
+            "secondary_merchant_id=${f["secondary_merchant_id"]}",
             "transaction_limit_minor=${f["transaction_limit_minor"]}",
             "payment_enablement_status=${f["payment_enablement_status"]}",
             "configuration_version=${f["configuration_version"]}",

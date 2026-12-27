@@ -4,11 +4,14 @@ import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.*
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.google.android.gms.location.*
 import com.iips.launcher.R
+import com.iips.launcher.location.DeviceLocationResolver
 import com.iips.launcher.ui.LauncherActivity
 import com.iips.launcher.storage.SecurePreferences
 import dagger.hilt.android.AndroidEntryPoint
@@ -23,6 +26,17 @@ class GeofenceService : Service() {
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private lateinit var locationCallback: LocationCallback
+    private var locationManager: LocationManager? = null
+    private val resolverListener: (Location) -> Unit = { location -> processLocation(location) }
+    private val managerListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            processLocation(location)
+        }
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+    }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     
     private var vibrator: Vibrator? = null
@@ -82,9 +96,31 @@ class GeofenceService : Service() {
 
         try {
             fusedLocationClient.requestLocationUpdates(locationRequest, locationCallback, Looper.getMainLooper())
-        } catch (e: SecurityException) {
-            Log.e(TAG, "Location permission missing", e)
+        } catch (e: Exception) {
+            Log.w(TAG, "Fused location unavailable, using LocationManager: ${e.message}")
         }
+        startLocationManagerUpdates()
+    }
+
+    private fun startLocationManagerUpdates() {
+        val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        locationManager = lm
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        for (provider in providers) {
+            try {
+                if (lm.isProviderEnabled(provider)) {
+                    lm.requestLocationUpdates(provider, 3000L, 0f, managerListener, Looper.getMainLooper())
+                    Log.i(TAG, "LocationManager updates started for $provider")
+                }
+            } catch (e: SecurityException) {
+                Log.e(TAG, "Location permission missing", e)
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to listen on $provider: ${e.message}")
+            }
+        }
+        DeviceLocationResolver.ensureStarted(this)
+        DeviceLocationResolver.addFixListener(resolverListener)
+        DeviceLocationResolver.lastKnown(this)?.let { processLocation(it) }
     }
 
     private fun processLocation(location: Location) {
@@ -108,7 +144,7 @@ class GeofenceService : Service() {
                 }
 
                 val closest = geofenceManager.getClosestZone(this@GeofenceService, location)
-                broadcastLockStatus(true, if (isSpoofed) "Mock location detected" else "Outside authorized area", location, closest)
+                broadcastLockStatus(true, if (isSpoofed) "Mock location detected" else "Out of assigned location. Request to approve this location.", location, closest)
                 
                 geofenceManager.reportStatus(this@GeofenceService, location, false)
             } else {
@@ -182,14 +218,13 @@ class GeofenceService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "com.iips.launcher.ACTION_FORCE_LOCATION_CHECK") {
-            try {
-                fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null).addOnSuccessListener { loc ->
-                    if (loc != null) {
-                        processLocation(loc)
-                    }
+            serviceScope.launch {
+                val loc = DeviceLocationResolver.current(this@GeofenceService)
+                if (loc != null) {
+                    processLocation(loc)
+                } else {
+                    Log.w(TAG, "Force location check found no fix")
                 }
-            } catch (e: SecurityException) {
-                Log.e(TAG, "Failed to force location check: ${e.message}")
             }
         }
         return START_STICKY
@@ -198,7 +233,15 @@ class GeofenceService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         stopVibrationAlarm()
-        fusedLocationClient.removeLocationUpdates(locationCallback)
+        try {
+            fusedLocationClient.removeLocationUpdates(locationCallback)
+        } catch (_: Exception) {
+        }
+        try {
+            locationManager?.removeUpdates(managerListener)
+        } catch (_: Exception) {
+        }
+        DeviceLocationResolver.removeFixListener(resolverListener)
         serviceScope.cancel()
     }
 }

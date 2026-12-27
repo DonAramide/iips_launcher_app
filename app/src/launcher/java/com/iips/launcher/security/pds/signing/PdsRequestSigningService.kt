@@ -24,6 +24,7 @@ class PdsRequestSigningService : Service() {
     private lateinit var core: PdsCardRequestSigningCore
     private lateinit var binding: PdsEnrollmentBindingCore
     private lateinit var lifecycle: PdsLifecycleRefreshCore
+    private lateinit var engineering: PdsEngineeringTestCore
     private lateinit var callers: PdsSigningCallerAuthenticator
 
     override fun onCreate() {
@@ -43,6 +44,11 @@ class PdsRequestSigningService : Service() {
         )
         lifecycle = PdsLifecycleRefreshCore(
             storeProvider = enrollmentStore,
+            signer = signer,
+            fetcher = PdsQuasarBindingFetcher(BuildConfig.DEFAULT_SERVER_URL),
+        )
+        engineering = PdsEngineeringTestCore(
+            enrollmentState = enrollment,
             signer = signer,
             fetcher = PdsQuasarBindingFetcher(BuildConfig.DEFAULT_SERVER_URL),
         )
@@ -127,6 +133,36 @@ class PdsRequestSigningService : Service() {
 
         override fun lifecycleRefresh(request: Bundle?): Bundle =
             bindingBundle(request, refreshFirst = false) { nonce -> lifecycle.refresh(nonce) }
+
+        override fun engineeringTestTransaction(request: Bundle?): Bundle {
+            if (!callerAllowed()) return status(PdsSigningContract.STATUS_CALLER_REJECTED)
+            val nonce = request?.getString(PdsSigningContract.K_NONCE).orEmpty()
+            val requestId = request?.getString("request_id").orEmpty()
+            val amountMinor = request?.getLong("amount_minor", -1L) ?: -1L
+            val currency = request?.getString("currency").orEmpty().ifBlank { "NGN" }
+            return when (val result = engineering.submit(nonce, requestId, amountMinor, currency)) {
+                is PdsEnrollmentBindingCore.Result.Refused -> status(result.status)
+                is PdsEnrollmentBindingCore.Result.Bound -> status(PdsSigningContract.STATUS_OK).apply {
+                    result.fields.forEach { (k, v) -> putString(k, v) }
+                    putString(PdsSigningContract.K_SIG, result.signatureB64Url)
+                    putString(PdsSigningContract.K_SPKI, result.publicKeySpkiB64)
+                }
+            }
+        }
+
+        override fun engineeringTestTransactionStatus(request: Bundle?): Bundle {
+            if (!callerAllowed()) return status(PdsSigningContract.STATUS_CALLER_REJECTED)
+            val nonce = request?.getString(PdsSigningContract.K_NONCE).orEmpty()
+            val requestId = request?.getString("request_id").orEmpty()
+            return when (val result = engineering.status(nonce, requestId)) {
+                is PdsEnrollmentBindingCore.Result.Refused -> status(result.status)
+                is PdsEnrollmentBindingCore.Result.Bound -> status(PdsSigningContract.STATUS_OK).apply {
+                    result.fields.forEach { (k, v) -> putString(k, v) }
+                    putString(PdsSigningContract.K_SIG, result.signatureB64Url)
+                    putString(PdsSigningContract.K_SPKI, result.publicKeySpkiB64)
+                }
+            }
+        }
 
         private fun refreshLifecycleQuietly() {
             val nonce = java.util.UUID.randomUUID().toString().replace("-", "") + "rf"
