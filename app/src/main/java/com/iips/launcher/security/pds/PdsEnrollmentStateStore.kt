@@ -33,7 +33,8 @@ class PdsEnrollmentStateStore(
         val lastAppliedManifestJwsSha256: String?,
         val pdsEnrollmentComplete: Boolean = false,
         val mdmRegistrationComplete: Boolean = false,
-        val lastChallengeId: String? = null
+        val lastChallengeId: String? = null,
+        val lifecycleStateVersion: Long = 0L
     ) {
         fun isEnrolled(): Boolean {
             return lifecycleState in setOf("REGISTERED", "ACTIVE", "LOCKED")
@@ -84,6 +85,41 @@ class PdsEnrollmentStateStore(
                 lastAppliedManifestVersion = manifestVersion,
                 lastAppliedManifestId = manifestId,
                 lastAppliedManifestJwsSha256 = manifestJwsSha256
+            )
+            state = next
+            persistToDiskLocked(next)
+        }
+    }
+
+    fun applyLifecycleRefresh(
+        lifecycleState: String,
+        allowedCapabilities: List<String>,
+        allowedCommands: List<String>,
+        stateVersion: Long,
+        trustTier: String,
+    ) {
+        synchronized(lock) {
+            val current = state ?: throw IllegalStateException("Cannot refresh lifecycle before enrollment")
+            if (!current.pdsEnrollmentComplete) {
+                throw SecurityException("PDS enrollment is not complete")
+            }
+            if (!trustTier.equals(current.attestationTrustTier, ignoreCase = true)) {
+                throw SecurityException("Lifecycle refresh cannot change the enrolled trust tier")
+            }
+            if (stateVersion < current.lifecycleStateVersion) {
+                throw SecurityException("Stale lifecycle state version rejected")
+            }
+            val software = current.attestationTrustTier.lowercase() !in setOf("hardware", "hardware_relaxed")
+            val capabilities = if (software) {
+                allowedCapabilities.filter { it != "EE_BINDING" && it != "POS_TERMINAL_API" }
+            } else {
+                allowedCapabilities
+            }
+            val next = current.copy(
+                lifecycleState = lifecycleState,
+                allowedCapabilities = capabilities,
+                allowedCommands = allowedCommands,
+                lifecycleStateVersion = stateVersion,
             )
             state = next
             persistToDiskLocked(next)
@@ -185,7 +221,8 @@ class PdsEnrollmentStateStore(
                 map["lifecycle_state"] in setOf("REGISTERED", "ACTIVE", "LOCKED")
             ),
             mdmRegistrationComplete = parseBool(map["mdm_registration_complete"], false),
-            lastChallengeId = map["last_challenge_id"]?.takeIf { it.isNotBlank() }
+            lastChallengeId = map["last_challenge_id"]?.takeIf { it.isNotBlank() },
+            lifecycleStateVersion = map["lifecycle_state_version"]?.toLongOrNull() ?: 0L
         )
     }
 
@@ -216,6 +253,7 @@ class PdsEnrollmentStateStore(
         line("pds_enrollment_complete", next.pdsEnrollmentComplete.toString())
         line("mdm_registration_complete", next.mdmRegistrationComplete.toString())
         line("last_challenge_id", next.lastChallengeId ?: "")
+        line("lifecycle_state_version", next.lifecycleStateVersion.toString())
         FileOutputStream(tmpFile).use { fos ->
             fos.write(sb.toString().toByteArray(StandardCharsets.UTF_8))
             fos.flush()

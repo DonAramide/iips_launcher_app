@@ -12,7 +12,6 @@ import android.telephony.SubscriptionManager
 import android.telephony.SubscriptionInfo
 import android.util.Log
 import com.iips.launcher.network.models.*
-import java.io.RandomAccessFile
 
 /**
  * Utility class to collect hardware and system telemetry data.
@@ -85,24 +84,11 @@ object HardwareProvider {
         }
     }
 
-    /** Approximate CPU idle/free percent from a single /proc/stat sample. */
-    fun getCpuFreePercent(): Int? {
-        return try {
-            RandomAccessFile("/proc/stat", "r").use { file ->
-                val parts = file.readLine().trim().split(Regex("\\s+"))
-                if (parts.size < 5 || parts[0] != "cpu") return null
-                val user = parts[1].toLong()
-                val nice = parts[2].toLong()
-                val system = parts[3].toLong()
-                val idle = parts[4].toLong()
-                val total = user + nice + system + idle
-                if (total <= 0L) null
-                else ((idle * 100L) / total).toInt().coerceIn(0, 100)
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
+    /**
+     * System CPU idle is not available through a public Android API on this POS image.
+     * `/proc/stat` is SELinux-denied for untrusted apps, so telemetry omits CPU rather than probing it.
+     */
+    fun getCpuFreePercent(): Int? = null
 
     /**
      * Collect SIM and cellular network info.

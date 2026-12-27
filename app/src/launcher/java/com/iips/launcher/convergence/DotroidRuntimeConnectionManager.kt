@@ -24,6 +24,10 @@ import javax.inject.Singleton
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.random.Random
+import android.location.Location
+import android.location.LocationManager
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.location.LocationRequest
@@ -224,51 +228,88 @@ class DotroidRuntimeConnectionManager @Inject constructor(
         sendLocationReportDuringHeartbeat()
     }
 
+    @Volatile private var playServicesUnavailable = false
+    @Volatile private var lastUnavailableLocationLogMs = 0L
+
     private fun sendLocationReportDuringHeartbeat() {
-        val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
         try {
+            val platform = lastPlatformLocation()
+            if (platform != null) {
+                transmitLocationReport(platform.latitude, platform.longitude, platform.accuracy, platform.provider ?: "android")
+                return
+            }
+            if (!playServicesAvailable()) {
+                transmitLocationUnavailable("gms_unavailable")
+                return
+            }
+            val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
             fusedLocationClient.lastLocation.addOnSuccessListener { location ->
                 if (location != null) {
-                    transmitLocationReport(location.latitude, location.longitude, location.accuracy)
+                    transmitLocationReport(location.latitude, location.longitude, location.accuracy, "fused")
                 } else {
-                    val locationRequest = LocationRequest.Builder(
-                        Priority.PRIORITY_HIGH_ACCURACY, 1000L
-                    ).setMaxUpdates(1).build()
-
-                    val callback = object : LocationCallback() {
-                        override fun onLocationResult(result: LocationResult) {
-                            val loc = result.lastLocation
-                            if (loc != null) {
-                                transmitLocationReport(loc.latitude, loc.longitude, loc.accuracy)
-                            }
-                        }
-                    }
-                    fusedLocationClient.requestLocationUpdates(
-                        locationRequest, callback, android.os.Looper.getMainLooper()
-                    )
+                    transmitLocationUnavailable("location_unavailable")
                 }
-            }.addOnFailureListener { e ->
-                Log.e(TAG, "Failed to get location for heartbeat report", e)
+            }.addOnFailureListener {
+                transmitLocationUnavailable("location_unavailable")
             }
         } catch (e: SecurityException) {
-            Log.e(TAG, "Permission missing for heartbeat location request", e)
+            transmitLocationUnavailable("location_permission_missing")
         }
     }
 
-    private fun transmitLocationReport(lat: Double, lng: Double, accuracy: Float) {
+    private fun playServicesAvailable(): Boolean {
+        if (playServicesUnavailable) return false
+        val status = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
+        if (status != ConnectionResult.SUCCESS) {
+            playServicesUnavailable = true
+            return false
+        }
+        return true
+    }
+
+    private fun lastPlatformLocation(): Location? {
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+        for (provider in providers) {
+            val location = runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+            if (location != null) return location
+        }
+        return null
+    }
+
+    private fun transmitLocationReport(lat: Double, lng: Double, accuracy: Float, provider: String) {
         val reqId = "loc-hb-${System.currentTimeMillis()}"
         val dataMap = mapOf(
+            "available" to true,
             "latitude" to lat,
             "longitude" to lng,
-            "accuracy" to accuracy.toDouble()
+            "accuracy" to accuracy.toDouble(),
+            "provider" to provider
         )
         val frameMap = mapOf(
             "type" to "LOCATION_REPORT",
             "request_id" to reqId,
             "data" to dataMap
         )
-        val jsonFrame = gson.toJson(frameMap)
-        transmitFrame(jsonFrame)
+        transmitFrame(gson.toJson(frameMap))
+    }
+
+    private fun transmitLocationUnavailable(reason: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastUnavailableLocationLogMs > 300_000L) {
+            Log.w(TAG, "Location unavailable for heartbeat report: $reason")
+            lastUnavailableLocationLogMs = now
+        }
+        val reqId = "loc-hb-$now"
+        val frameMap = mapOf(
+            "type" to "LOCATION_REPORT",
+            "request_id" to reqId,
+            "data" to mapOf(
+                "available" to false,
+                "reason" to reason
+            )
+        )
+        transmitFrame(gson.toJson(frameMap))
     }
 
     private fun handleSocketFault(isRemoteTermination: Boolean) {

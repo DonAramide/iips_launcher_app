@@ -34,4 +34,10 @@ interface IPdsRequestSigningService {
      * Does not issue financial terminal bindings, processor credentials or keys.
      */
     Bundle restrictedTerminalConfiguration(in Bundle request);
+
+    /**
+     * Authenticated post-enrollment lifecycle refresh. REGISTERED devices may call this.
+     * Does not promote trust tier or grant financial capabilities.
+     */
+    Bundle lifecycleRefresh(in Bundle request);
 }

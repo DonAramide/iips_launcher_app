@@ -64,9 +64,15 @@ class IntegrityTrustRuntime @Inject constructor(
 
         // 1. Evaluate Static Binary OS Footprint (SU, Test-Keys)
         val isTestKeys = Build.TAGS != null && Build.TAGS.contains("test-keys")
-        if (isTestKeys || securityMonitor.isRooted()) {
-            score -= 0.5
+        val rooted = securityMonitor.isRooted()
+        if (isTestKeys) {
+            detectedAnomalies.add("ENGINEERING_TEST_KEYS_BUILD")
+        }
+        if (rooted) {
             detectedAnomalies.add("UNTRUSTED_OS_ROOT_TRACE")
+        }
+        if (isTestKeys || rooted) {
+            score -= 0.5
         }
 
         // 2. Intercept Active Tampering Hooks (Magisk/Zygisk/LSPosed)
@@ -78,8 +84,17 @@ class IntegrityTrustRuntime @Inject constructor(
 
         // 3. Inspect Dynamic Debugger Attachment Flags
         val isDebuggerAttached = Debug.isDebuggerConnected()
-        if (isDebuggerAttached || securityMonitor.isAdbEnabled()) {
+        val adbEnabled = securityMonitor.isAdbEnabled()
+        if (isDebuggerAttached) {
+            detectedAnomalies.add("DEBUGGER_ATTACHED")
+        }
+        if (adbEnabled) {
+            detectedAnomalies.add("ADB_CONNECTION_ENABLED")
+        }
+        if (isDebuggerAttached || adbEnabled) {
             score -= 0.2
+        }
+        if (isDebuggerAttached || adbEnabled) {
             detectedAnomalies.add("UNAUTHORIZED_DEBUG_SESSION")
         }
 

@@ -23,19 +23,26 @@ import java.security.MessageDigest
 class PdsRequestSigningService : Service() {
     private lateinit var core: PdsCardRequestSigningCore
     private lateinit var binding: PdsEnrollmentBindingCore
+    private lateinit var lifecycle: PdsLifecycleRefreshCore
     private lateinit var callers: PdsSigningCallerAuthenticator
 
     override fun onCreate() {
         super.onCreate()
         val stateFile = File(filesDir, InstallVerificationEngine.ENROLLMENT_STATE_FILE)
         val signer = PdsDeviceKeyManager()
-        val enrollment = { PdsEnrollmentStateStore(stateFile).current() }
+        val enrollmentStore = { PdsEnrollmentStateStore(stateFile) }
+        val enrollment = { enrollmentStore().current() }
         core = PdsCardRequestSigningCore(
             enrollmentState = enrollment,
             signer = signer,
         )
         binding = PdsEnrollmentBindingCore(
             enrollmentState = enrollment,
+            signer = signer,
+            fetcher = PdsQuasarBindingFetcher(BuildConfig.DEFAULT_SERVER_URL),
+        )
+        lifecycle = PdsLifecycleRefreshCore(
+            storeProvider = enrollmentStore,
             signer = signer,
             fetcher = PdsQuasarBindingFetcher(BuildConfig.DEFAULT_SERVER_URL),
         )
@@ -95,23 +102,45 @@ class PdsRequestSigningService : Service() {
         }
 
         override fun enrollmentBinding(request: Bundle?): Bundle =
-            bindingBundle(request) { nonce -> binding.enrollmentBinding(nonce) }
+            bindingBundle(request) { nonce ->
+                refreshLifecycleQuietly()
+                binding.enrollmentBinding(nonce)
+            }
 
         override fun terminalAssignment(request: Bundle?): Bundle =
-            bindingBundle(request) { nonce -> binding.terminalAssignment(nonce) }
+            bindingBundle(request) { nonce ->
+                refreshLifecycleQuietly()
+                binding.terminalAssignment(nonce)
+            }
 
         override fun terminalPaymentConfiguration(request: Bundle?): Bundle =
-            bindingBundle(request) { nonce -> binding.terminalPaymentConfiguration(nonce) }
+            bindingBundle(request) { nonce ->
+                refreshLifecycleQuietly()
+                binding.terminalPaymentConfiguration(nonce)
+            }
 
         override fun restrictedTerminalConfiguration(request: Bundle?): Bundle =
-            bindingBundle(request) { nonce -> binding.restrictedTerminalConfiguration(nonce) }
+            bindingBundle(request) { nonce ->
+                refreshLifecycleQuietly()
+                binding.restrictedTerminalConfiguration(nonce)
+            }
+
+        override fun lifecycleRefresh(request: Bundle?): Bundle =
+            bindingBundle(request, refreshFirst = false) { nonce -> lifecycle.refresh(nonce) }
+
+        private fun refreshLifecycleQuietly() {
+            val nonce = java.util.UUID.randomUUID().toString().replace("-", "") + "rf"
+            runCatching { lifecycle.refresh(nonce) }
+        }
 
         private fun bindingBundle(
             request: Bundle?,
+            refreshFirst: Boolean = false,
             call: (String) -> PdsEnrollmentBindingCore.Result,
         ): Bundle {
             if (!callerAllowed()) return status(PdsSigningContract.STATUS_CALLER_REJECTED)
             val nonce = request?.getString(PdsSigningContract.K_NONCE).orEmpty()
+            if (refreshFirst) refreshLifecycleQuietly()
             return when (val result = call(nonce)) {
                 is PdsEnrollmentBindingCore.Result.Refused -> status(result.status)
                 is PdsEnrollmentBindingCore.Result.Bound -> status(PdsSigningContract.STATUS_OK).apply {

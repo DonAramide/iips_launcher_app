@@ -289,6 +289,14 @@ object SecurePreferences {
         return prefs.getBoolean("kiosk_mode_enabled", getDevicePolicySnapshot(context)?.kioskMode ?: true)
     }
 
+    fun wasDeviceOwnerObserved(context: Context): Boolean {
+        return getEncryptedPrefs(context).getBoolean("device_owner_observed", false)
+    }
+
+    fun setDeviceOwnerObserved(context: Context, observed: Boolean) {
+        getEncryptedPrefs(context).edit().putBoolean("device_owner_observed", observed).apply()
+    }
+
     fun setKioskModeEnabled(context: Context, enabled: Boolean) {
         val prefs = getEncryptedPrefs(context)
         prefs.edit().putBoolean("kiosk_mode_enabled", enabled).apply()
