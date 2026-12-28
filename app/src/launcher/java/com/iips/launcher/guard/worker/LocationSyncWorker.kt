@@ -30,6 +30,8 @@ class LocationSyncWorker @AssistedInject constructor(
     companion object {
         private const val TAG = "LocationSyncWorker"
         private const val WORK_NAME = "com.iips.launcher.guard.work.LOCATION_SYNC"
+        private const val LOCATION_BATCH_SIZE = 20
+        const val MAX_RETAINED_LOCATIONS = 200
 
         fun schedule(context: Context) {
             val constraints = androidx.work.Constraints.Builder()
@@ -102,7 +104,9 @@ class LocationSyncWorker @AssistedInject constructor(
                 guardEventDao.pruneSyncedEvents()
             }
 
-            val unsyncedLocations = locationReportDao.getUnsyncedLocations()
+            locationReportDao.pruneSyncedLocations()
+            locationReportDao.retainLatestLocations(MAX_RETAINED_LOCATIONS)
+            val unsyncedLocations = locationReportDao.getUnsyncedLocations(LOCATION_BATCH_SIZE)
             if (unsyncedLocations.isNotEmpty()) {
                 Log.d(TAG, "Syncing ${unsyncedLocations.size} Guard location reports via device/event")
                 for (report in unsyncedLocations) {
@@ -118,6 +122,7 @@ class LocationSyncWorker @AssistedInject constructor(
                         locationReportDao.markLocationsSynced(listOf(report.id))
                     } else {
                         Log.e(TAG, "Failed to upload location ${report.id}: code=${response.code()}")
+                        locationReportDao.pruneSyncedLocations()
                         return Result.retry()
                     }
                 }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Shared location facade for call-home, telemetry and geofencing.
@@ -25,6 +26,9 @@ object DeviceLocationResolver {
 
     private val started = AtomicBoolean(false)
     private val listeners = CopyOnWriteArrayList<(Location) -> Unit>()
+    // NMEA sentences arrive many times per second; consumers only need periodic fixes.
+    private const val FIX_DISPATCH_INTERVAL_MS = 3_000L
+    private val lastDispatchMs = AtomicLong(0L)
 
     @Volatile
     private var engine: NmeaLocationEngine? = null
@@ -110,7 +114,12 @@ object DeviceLocationResolver {
             ),
         )
         created.addListener { snap ->
-            val location = snap.takeIf { it.isValid && it.eligibleForGeofence }?.toAndroidLocation() ?: return@addListener
+            if (listeners.isEmpty() || !snap.isValid || !snap.eligibleForGeofence) return@addListener
+            val now = SystemClock.elapsedRealtime()
+            val last = lastDispatchMs.get()
+            if (last != 0L && now - last < FIX_DISPATCH_INTERVAL_MS) return@addListener
+            if (!lastDispatchMs.compareAndSet(last, now)) return@addListener
+            val location = snap.toAndroidLocation() ?: return@addListener
             listeners.forEach { listener ->
                 try {
                     listener(location)
