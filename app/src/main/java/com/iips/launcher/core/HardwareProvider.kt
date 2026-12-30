@@ -51,6 +51,9 @@ object HardwareProvider {
         
         return NetworkInfo(type = type, isConnected = isConnected)
     }
+
+    /** Current assigned IP on the active interface, or null when none is available. */
+    fun getCurrentIpAddress(context: Context): String? = DeviceIpAddress.current(context)
     
     /**
      * Returns system uptime in seconds.

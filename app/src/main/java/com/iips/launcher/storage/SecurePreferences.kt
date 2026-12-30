@@ -43,6 +43,17 @@ object SecurePreferences {
         prefs.edit().putString("admin_password", password).apply()
     }
 
+    fun getLockScreenPassword(context: Context): String? {
+        val prefs = getEncryptedPrefs(context)
+        val pw = prefs.getString("lock_screen_password", null)
+        return if (pw.isNullOrBlank()) null else pw
+    }
+
+    fun setLockScreenPassword(context: Context, password: String) {
+        val prefs = getEncryptedPrefs(context)
+        prefs.edit().putString("lock_screen_password", password).apply()
+    }
+
     const val STATE_NEW = "NEW"
     const val STATE_ONBOARDING = "ONBOARDING"
     const val STATE_REGISTERED = "REGISTERED"

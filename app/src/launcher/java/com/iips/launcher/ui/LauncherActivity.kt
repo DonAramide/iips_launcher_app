@@ -1,5 +1,19 @@
 package com.iips.launcher.ui
 
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.pm.ActivityInfo
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.location.LocationManager
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.provider.Settings
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatDelegate
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -284,7 +298,6 @@ class LauncherActivity : AppCompatActivity() {
         }
         binding.root.setOnClickListener(hiddenGestureListener)
         binding.statusBar.setOnClickListener(hiddenGestureListener)
-        binding.businessNameText.setOnClickListener(hiddenGestureListener)
     }
 
     private fun initializeMdm() {
@@ -858,14 +871,29 @@ class LauncherActivity : AppCompatActivity() {
 
     private var qsStartY = 0f
     private var isQsOpen = false
-    private val QS_HEIGHT_DP = 300 // Max height to show
+    private val QS_PANEL_HEIGHT_DP = 720
+    private var isTorchOn = false
+    private var torchCameraId: String? = null
+    private val qsPrefs by lazy { getSharedPreferences("qs_controls", MODE_PRIVATE) }
 
     private fun setupQuickSettings() {
         val density = resources.displayMetrics.density
         val qsMaxTranslation = 0f
-        val qsMinTranslation = -600 * density
+        val qsMinTranslation = -QS_PANEL_HEIGHT_DP * density
         var qsStartX = 0f
         var qsDownTime = 0L
+
+        binding.businessNameText.setOnClickListener {
+            toggleQuickSettings(!isQsOpen)
+        }
+
+        binding.qsBtnClose.setOnClickListener {
+            toggleQuickSettings(false)
+        }
+
+        binding.qsScrim.setOnClickListener {
+            toggleQuickSettings(false)
+        }
 
         binding.qsDragHandle.setOnTouchListener { _, event ->
             when (event.action) {
@@ -879,7 +907,8 @@ class LauncherActivity : AppCompatActivity() {
                     val deltaY = event.rawY - qsStartY
                     if (deltaY > 0 || isQsOpen) {
                         val newTranslation = if (isQsOpen) deltaY else qsMinTranslation + deltaY
-                        binding.quickSettingsPanel.translationY = newTranslation.coerceIn(qsMinTranslation, qsMaxTranslation)
+                        binding.quickSettingsPanel.translationY =
+                            newTranslation.coerceIn(qsMinTranslation, qsMaxTranslation)
                     }
                     true
                 }
@@ -887,8 +916,8 @@ class LauncherActivity : AppCompatActivity() {
                     val deltaY = event.rawY - qsStartY
                     val deltaX = event.rawX - qsStartX
                     val duration = System.currentTimeMillis() - qsDownTime
-                    
-                    // Check if it's a tap gesture (short duration, small movement)
+
+                    // Check if it's a tap gesture for hidden admin access or quick settings toggle
                     if (duration < 250 && Math.abs(deltaY) < 15 && Math.abs(deltaX) < 15) {
                         val currentTime = System.currentTimeMillis()
                         if (currentTime - lastTapTime > 500) {
@@ -900,52 +929,436 @@ class LauncherActivity : AppCompatActivity() {
                         if (tapCount >= 6) {
                             tapCount = 0
                             showAdminPasswordDialog()
+                        } else {
+                            toggleQuickSettings(!isQsOpen)
                         }
                     } else {
                         val currentTranslation = binding.quickSettingsPanel.translationY
                         val threshold = (qsMinTranslation + qsMaxTranslation) / 2
-                        if (currentTranslation > threshold) {
-                            animateQuickSettings(true)
-                        } else {
-                            animateQuickSettings(false)
-                        }
+                        animateQuickSettings(currentTranslation > threshold)
                     }
                     true
                 }
                 else -> false
             }
         }
-        
-        // Also allow closing by clicking background or handle when open
-        binding.quickSettingsPanel.setOnClickListener { 
-            // Prevent clicks from passing through
+
+        binding.quickSettingsPanel.setOnClickListener { }
+
+
+        binding.qsTileWifi.setOnClickListener { openWifiSetup() }
+        binding.qsTileWifi.setOnLongClickListener {
+            openWifiSetup()
+            true
         }
-        
-        binding.root.setOnTouchListener { _, event ->
-            if (isQsOpen && event.action == android.view.MotionEvent.ACTION_DOWN) {
-                animateQuickSettings(false)
-                true
-            } else {
-                false
+        binding.qsTileBluetooth.setOnClickListener { toggleBluetooth() }
+        binding.qsTileBluetooth.setOnLongClickListener {
+            openBluetoothSettings()
+            true
+        }
+        binding.qsTileLocation.setOnClickListener { toggleLocation() }
+        binding.qsTileLocation.setOnLongClickListener {
+            openLocationSettings()
+            true
+        }
+        binding.qsTileHotspot.setOnClickListener { openHotspotSetup() }
+        binding.qsTileHotspot.setOnLongClickListener {
+            openHotspotSetup()
+            true
+        }
+        binding.qsTileTorch.setOnClickListener { toggleTorch() }
+        binding.qsTileDark.setOnClickListener { toggleDarkMode() }
+        binding.qsTileBrightness.setOnClickListener {
+            val seek = binding.qsBrightnessSeek
+            seek.visibility = if (seek.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            if (seek.visibility == View.VISIBLE) {
+                seek.progress = getCurrentBrightness()
             }
         }
+        binding.qsTileAirplane.setOnClickListener { toggleAirplaneMode() }
+        binding.qsTileLandscape.setOnClickListener { toggleLandscape() }
+
+        binding.qsBrightnessSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) applyBrightness(progress)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        if (settingsReceiver == null) {
+            settingsReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    refreshQuickSettingsTiles()
+                }
+            }
+            val filter = IntentFilter().apply {
+                addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+                addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+                addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+                addAction(LocationManager.PROVIDERS_CHANGED_ACTION)
+            }
+            registerReceiver(settingsReceiver, filter)
+        }
+
+        applySavedOrientation()
+        applySavedDarkMode()
+        refreshQuickSettingsTiles()
     }
 
     private fun animateQuickSettings(open: Boolean) {
         val density = resources.displayMetrics.density
-        val targetY = if (open) 0f else -600 * density
-        
+        val targetY = if (open) 0f else -QS_PANEL_HEIGHT_DP * density
+
+        if (open) {
+            binding.qsScrim.visibility = View.VISIBLE
+            binding.qsScrim.alpha = 0f
+            binding.qsScrim.animate().alpha(1f).setDuration(200).start()
+            binding.qsDragHandle.visibility = View.GONE
+        } else {
+            binding.qsScrim.animate().alpha(0f).setDuration(200).withEndAction {
+                binding.qsScrim.visibility = View.GONE
+            }.start()
+            binding.qsDragHandle.visibility = View.VISIBLE
+        }
+
         binding.quickSettingsPanel.animate()
             .translationY(targetY)
             .setDuration(300)
             .withEndAction {
                 isQsOpen = open
+                if (open) refreshQuickSettingsTiles()
             }
             .start()
     }
 
     private fun toggleQuickSettings(open: Boolean) {
         animateQuickSettings(open)
+    }
+
+    private fun refreshQuickSettingsTiles() {
+        val wifiOn = try {
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            wifi.isWifiEnabled
+        } catch (_: Exception) {
+            false
+        }
+        setTileSelected(binding.qsTileWifi, binding.qsTileWifiIcon, binding.qsTileWifiLabel, wifiOn)
+
+        val btOn = isBluetoothEnabled()
+        setTileSelected(binding.qsTileBluetooth, binding.qsTileBluetoothIcon, binding.qsTileBluetoothLabel, btOn)
+
+        val locOn = isLocationEnabled()
+        setTileSelected(binding.qsTileLocation, binding.qsTileLocationIcon, binding.qsTileLocationLabel, locOn)
+
+        val hotspotOn = isHotspotActive()
+        setTileSelected(binding.qsTileHotspot, binding.qsTileHotspotIcon, binding.qsTileHotspotLabel, hotspotOn)
+        setTileSelected(binding.qsTileTorch, binding.qsTileTorchIcon, binding.qsTileTorchLabel, isTorchOn)
+
+        val darkOn = qsPrefs.getBoolean("dark_mode", false) ||
+            AppCompatDelegate.getDefaultNightMode() == AppCompatDelegate.MODE_NIGHT_YES
+        setTileSelected(binding.qsTileDark, binding.qsTileDarkIcon, binding.qsTileDarkLabel, darkOn)
+
+        val brightnessOpen = binding.qsBrightnessSeek.visibility == View.VISIBLE
+        setTileSelected(
+            binding.qsTileBrightness,
+            binding.qsTileBrightnessIcon,
+            binding.qsTileBrightnessLabel,
+            brightnessOpen
+        )
+
+        val airplaneOn = Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
+        setTileSelected(binding.qsTileAirplane, binding.qsTileAirplaneIcon, binding.qsTileAirplaneLabel, airplaneOn)
+
+        val landscapeOn = qsPrefs.getBoolean("landscape", false)
+        setTileSelected(
+            binding.qsTileLandscape,
+            binding.qsTileLandscapeIcon,
+            binding.qsTileLandscapeLabel,
+            landscapeOn
+        )
+    }
+
+    private fun setTileSelected(
+        tile: LinearLayout,
+        icon: ImageView,
+        label: TextView,
+        selected: Boolean
+    ) {
+        tile.isSelected = selected
+        val color = ContextCompat.getColor(this, if (selected) R.color.primary else R.color.white)
+        icon.setColorFilter(color)
+        label.setTextColor(color)
+    }
+
+    private fun openWifiSetup() {
+        android.util.Log.i("DotroidQS", "Tapped Wi-Fi tile -> launching WifiSetupActivity")
+        animateQuickSettings(false)
+        try {
+            lastLaunchedAllowedApp = "WifiSetupActivity"
+            lastLaunchTime = System.currentTimeMillis()
+            val intent = Intent(this, WifiSetupActivity::class.java)
+            startActivity(intent)
+        } catch (e: Exception) {
+            android.util.Log.e("DotroidQS", "Failed to start WifiSetupActivity", e)
+            Toast.makeText(this, "Wi-Fi setup unavailable", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openHotspotSetup() {
+        android.util.Log.i("DotroidQS", "Tapped Hotspot tile -> launching HotspotSetupActivity")
+        animateQuickSettings(false)
+        try {
+            lastLaunchedAllowedApp = "HotspotSetupActivity"
+            lastLaunchTime = System.currentTimeMillis()
+            val intent = Intent(this, HotspotSetupActivity::class.java)
+            startActivity(intent)
+        } catch (e: Exception) {
+            android.util.Log.e("DotroidQS", "Failed to start HotspotSetupActivity", e)
+            Toast.makeText(this, "Hotspot setup unavailable", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun isHotspotActive(): Boolean {
+        return try {
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val method = wifi.javaClass.getDeclaredMethod("isWifiApEnabled")
+            method.invoke(wifi) as Boolean
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun toggleTorch() {
+        try {
+            val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            if (torchCameraId == null) {
+                torchCameraId = cameraManager.cameraIdList.firstOrNull { id ->
+                    cameraManager.getCameraCharacteristics(id)
+                        .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                }
+            }
+            val id = torchCameraId
+            if (id == null) {
+                Toast.makeText(this, "No torch on this device", Toast.LENGTH_SHORT).show()
+                return
+            }
+            isTorchOn = !isTorchOn
+            cameraManager.setTorchMode(id, isTorchOn)
+            refreshQuickSettingsTiles()
+        } catch (e: Exception) {
+            isTorchOn = false
+            Toast.makeText(this, "Unable to toggle torch", Toast.LENGTH_SHORT).show()
+            refreshQuickSettingsTiles()
+        }
+    }
+
+    private fun toggleDarkMode() {
+        val enable = !qsPrefs.getBoolean("dark_mode", false)
+        qsPrefs.edit().putBoolean("dark_mode", enable).apply()
+        AppCompatDelegate.setDefaultNightMode(
+            if (enable) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+        )
+        applyThemeColors()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyThemeColors()
+    }
+
+    private fun applyThemeColors() {
+        val bgColor = ContextCompat.getColor(this, R.color.background)
+        val shellBlue = ContextCompat.getColor(this, R.color.dotroid_shell_blue)
+        binding.root.setBackgroundColor(bgColor)
+        binding.statusBar.setBackgroundColor(shellBlue)
+        binding.quickSettingsPanel.setBackgroundColor(shellBlue)
+        binding.taskbarLayout.root.setBackgroundColor(shellBlue)
+        if (::appAdapter.isInitialized) {
+            appAdapter.notifyDataSetChanged()
+        }
+        refreshQuickSettingsTiles()
+    }
+
+    private fun applySavedDarkMode() {
+        val enable = qsPrefs.getBoolean("dark_mode", false)
+        val mode = if (enable) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+        if (AppCompatDelegate.getDefaultNightMode() != mode) {
+            AppCompatDelegate.setDefaultNightMode(mode)
+        }
+        applyThemeColors()
+    }
+
+    private fun getCurrentBrightness(): Int {
+        return try {
+            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+        } catch (_: Exception) {
+            (window.attributes.screenBrightness.takeIf { it >= 0f }?.times(255)?.toInt()) ?: 128
+        }
+    }
+
+    private fun applyBrightness(level: Int) {
+        val clamped = level.coerceIn(1, 255)
+        val lp = window.attributes
+        lp.screenBrightness = clamped / 255f
+        window.attributes = lp
+        try {
+            if (Settings.System.canWrite(this)) {
+                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, clamped)
+            }
+        } catch (_: Exception) {
+        }
+        qsPrefs.edit().putInt("brightness", clamped).apply()
+    }
+
+    private fun toggleAirplaneMode() {
+        val currentlyOn = Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
+        val enable = !currentlyOn
+        var applied = false
+        try {
+            Settings.Global.putInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, if (enable) 1 else 0)
+            sendBroadcast(Intent(Intent.ACTION_AIRPLANE_MODE_CHANGED).putExtra("state", enable))
+            applied = true
+        } catch (_: Exception) {
+        }
+        if (!applied) {
+            openSystemSettings(Settings.ACTION_AIRPLANE_MODE_SETTINGS)
+        }
+        binding.quickSettingsPanel.postDelayed({ refreshQuickSettingsTiles() }, 500)
+    }
+
+    private fun toggleLandscape() {
+        val enable = !qsPrefs.getBoolean("landscape", false)
+        qsPrefs.edit().putBoolean("landscape", enable).apply()
+        requestedOrientation = if (enable) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+        refreshQuickSettingsTiles()
+    }
+
+    private fun applySavedOrientation() {
+        requestedOrientation = if (qsPrefs.getBoolean("landscape", false)) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    private fun openSystemSettings(action: String) {
+        try {
+            startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            Toast.makeText(this, "Settings unavailable", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun isBluetoothEnabled(): Boolean {
+        return try {
+            val bm = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            bm?.adapter?.isEnabled == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun toggleBluetooth() {
+        try {
+            val bm = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter = bm?.adapter
+            if (adapter == null) {
+                Toast.makeText(this, "Bluetooth not supported on this device", Toast.LENGTH_SHORT).show()
+                return
+            }
+            if (adapter.isEnabled) {
+                val disabled = try {
+                    @Suppress("DEPRECATION")
+                    adapter.disable()
+                } catch (_: Exception) {
+                    false
+                }
+                if (!disabled) {
+                    openBluetoothSettings()
+                }
+            } else {
+                val enabled = try {
+                    @Suppress("DEPRECATION")
+                    adapter.enable()
+                } catch (_: Exception) {
+                    false
+                }
+                if (!enabled) {
+                    try {
+                        startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                    } catch (_: Exception) {
+                        openBluetoothSettings()
+                    }
+                }
+            }
+            binding.quickSettingsPanel.postDelayed({ refreshQuickSettingsTiles() }, 600)
+        } catch (e: Exception) {
+            android.util.Log.e("DotroidQS", "Failed to toggle Bluetooth", e)
+            openBluetoothSettings()
+        }
+    }
+
+    private fun openBluetoothSettings() {
+        animateQuickSettings(false)
+        openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
+    }
+
+    private fun isLocationEnabled(): Boolean {
+        return try {
+            val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                lm?.isLocationEnabled == true
+            } else {
+                @Suppress("DEPRECATION")
+                val mode = Settings.Secure.getInt(
+                    contentResolver,
+                    Settings.Secure.LOCATION_MODE,
+                    Settings.Secure.LOCATION_MODE_OFF
+                )
+                mode != Settings.Secure.LOCATION_MODE_OFF
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun toggleLocation() {
+        try {
+            val currentlyEnabled = isLocationEnabled()
+            val targetState = !currentlyEnabled
+
+            var toggled = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && DeviceAdminReceiver.isDeviceOwner(this)) {
+                try {
+                    val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as? android.app.admin.DevicePolicyManager
+                    val admin = DeviceAdminReceiver.getComponentName(this)
+                    dpm?.setLocationEnabled(admin, targetState)
+                    toggled = true
+                } catch (e: Exception) {
+                    android.util.Log.w("DotroidQS", "DPM setLocationEnabled failed: ${e.message}")
+                }
+            }
+
+            if (!toggled) {
+                openLocationSettings()
+            } else {
+                Toast.makeText(this, if (targetState) "Location enabled" else "Location disabled", Toast.LENGTH_SHORT).show()
+            }
+            binding.quickSettingsPanel.postDelayed({ refreshQuickSettingsTiles() }, 600)
+        } catch (e: Exception) {
+            android.util.Log.e("DotroidQS", "Failed to toggle Location", e)
+            openLocationSettings()
+        }
+    }
+
+    private fun openLocationSettings() {
+        animateQuickSettings(false)
+        openSystemSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
     }
 
     private fun setupGeofenceOverlay() {

@@ -10,13 +10,14 @@ object QrProvisioningPayloadParser {
     data class Payload(
         val enrollmentToken: String,
         val backendUrl: String?,
-        val tenantId: String?
+        val tenantId: String?,
+        val instituteCode: String?
     )
 
     fun parse(rawValue: String): Payload {
         val trimmed = rawValue.trim()
         if (!trimmed.startsWith("{")) {
-            return Payload(enrollmentToken = trimmed, backendUrl = null, tenantId = null)
+            return Payload(enrollmentToken = trimmed, backendUrl = null, tenantId = null, instituteCode = null)
         }
         val extras = extractObject(trimmed, "android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE")
         val token = extractString(trimmed, "enrollment_token")
@@ -26,10 +27,15 @@ object QrProvisioningPayloadParser {
             ?: extras?.let { extractString(it, "backend_url") }
         val tenant = extractString(trimmed, "tenant_id")
             ?: extras?.let { extractString(it, "tenant_id") }
+        val institute = extractString(trimmed, "institute_code")
+            ?: extractString(trimmed, "institution_code")
+            ?: extras?.let { extractString(it, "institute_code") }
+            ?: extras?.let { extractString(it, "institution_code") }
         return Payload(
             enrollmentToken = token,
             backendUrl = backend?.takeIf { it.isNotBlank() },
-            tenantId = tenant?.takeIf { it.isNotBlank() }
+            tenantId = tenant?.takeIf { it.isNotBlank() },
+            instituteCode = institute?.takeIf { it.isNotBlank() }
         )
     }
 

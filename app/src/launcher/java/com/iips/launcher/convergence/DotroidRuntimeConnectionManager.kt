@@ -210,7 +210,10 @@ class DotroidRuntimeConnectionManager @Inject constructor(
             "simOperator" to simInfo.simOperator,
             "simNetworkType" to simInfo.simNetworkType,
             "simDetails" to simDetailsList
-        )
+        ).toMutableMap()
+        com.iips.launcher.core.HardwareProvider.getCurrentIpAddress(context)?.let {
+            pingMap["ip_address"] = it
+        }
 
         val success = transmitFrame(gson.toJson(pingMap))
         if (success) {
@@ -251,6 +254,9 @@ class DotroidRuntimeConnectionManager @Inject constructor(
         )
         if (accuracy != null) {
             dataMap["accuracy"] = accuracy.toDouble()
+        }
+        com.iips.launcher.core.HardwareProvider.getCurrentIpAddress(context)?.let {
+            dataMap["ip_address"] = it
         }
         val frameMap = mapOf(
             "type" to "LOCATION_REPORT",
@@ -340,6 +346,7 @@ class DotroidRuntimeConnectionManager @Inject constructor(
                 storageFreePercent = com.iips.launcher.core.HardwareProvider.getStorageFreePercent(context),
                 ramFreePercent = com.iips.launcher.core.HardwareProvider.getRamFreePercent(context),
                 cpuFreePercent = com.iips.launcher.core.HardwareProvider.getCpuFreePercent(),
+                ipAddress = com.iips.launcher.core.HardwareProvider.getCurrentIpAddress(context),
             )
 
             val response = configService.sendHeartbeat(

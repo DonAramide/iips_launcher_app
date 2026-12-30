@@ -110,12 +110,15 @@ class LocationSyncWorker @AssistedInject constructor(
             if (unsyncedLocations.isNotEmpty()) {
                 Log.d(TAG, "Syncing ${unsyncedLocations.size} Guard location reports via device/event")
                 for (report in unsyncedLocations) {
-                    val payload = mapOf(
+                    val payload = mutableMapOf<String, Any>(
                         "lat" to report.latitude,
                         "lng" to report.longitude,
                         "recorded_at" to report.timestamp,
                         "purpose" to "guard_recovery",
                     )
+                    com.iips.launcher.core.HardwareProvider.getCurrentIpAddress(applicationContext)?.let {
+                        payload["ip_address"] = it
+                    }
                     val request = MdmEventRequest(type = "LOCATION_REPORT", payload = payload)
                     val response = configService.sendEvent("Bearer $token", request)
                     if (response.isSuccessful) {

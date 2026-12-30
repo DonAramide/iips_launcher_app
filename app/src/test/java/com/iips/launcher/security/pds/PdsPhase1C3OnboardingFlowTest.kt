@@ -30,6 +30,13 @@ class PdsPhase1C3OnboardingFlowTest {
         assertEquals("tok-abc", parsed.enrollmentToken)
         assertEquals("https://api.example.test", parsed.backendUrl)
         assertEquals(tenant, parsed.tenantId)
+        assertEquals(null, parsed.instituteCode)
+
+        val instituteQr = """
+            {"enrollment_token":"tok-abc","tenant_id":"$tenant","institute_code":"A00001","institution_code":"A00001"}
+        """.trimIndent()
+        val instituteParsed = QrProvisioningPayloadParser.parse(instituteQr)
+        assertEquals("A00001", instituteParsed.instituteCode)
 
         val extras = """
             {"android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE":{"enrollment_token":"tok-ex","tenant_id":"$tenant","backend_url":"https://mdm.example.test"}}

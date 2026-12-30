@@ -218,7 +218,7 @@ class DeviceEnrollmentManager @Inject constructor(
                     throw Exception("No internet connection. Please check your network connection and try again.", e)
                 }
                 is DeviceNotActivatedException -> {
-                    throw Exception("Invalid Enrollment Token. Please check the token and try again.", e)
+                    throw Exception(e.message ?: "Invalid Enrollment Token. Please check the token and try again.", e)
                 }
                 is RateLimitExceededException -> {
                     throw Exception("Rate limit exceeded. Please wait and try again.", e)
@@ -283,6 +283,7 @@ class DeviceEnrollmentManager @Inject constructor(
                 }
 
                 val agentCode = extras.getString("agent_code") ?: extras.getString("agentCode")
+                    ?: extras.getString("institute_code") ?: extras.getString("institution_code")
                 if (!agentCode.isNullOrBlank()) {
                     SecurePreferences.setAgentCode(context, agentCode)
                     Log.i(TAG, "Stored agent_code from bundle: $agentCode")
@@ -342,6 +343,7 @@ class DeviceEnrollmentManager @Inject constructor(
             }
 
             val topAgentCode = intent.getStringExtra("agent_code") ?: intent.getStringExtra("agentCode")
+                ?: intent.getStringExtra("institute_code") ?: intent.getStringExtra("institution_code")
             if (!topAgentCode.isNullOrBlank()) {
                 SecurePreferences.setAgentCode(context, topAgentCode)
                 Log.i(TAG, "Stored top-level agent_code: $topAgentCode")

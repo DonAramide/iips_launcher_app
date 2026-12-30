@@ -2,6 +2,7 @@ package com.iips.launcher.location
 
 import android.content.Context
 import android.util.Log
+import com.iips.launcher.core.HardwareProvider
 import com.iips.launcher.network.ConfigService
 import com.iips.launcher.network.models.MdmEventRequest
 import com.iips.launcher.storage.SecurePreferences
@@ -50,6 +51,7 @@ object CallHomeLocationReporter {
         if (location.hasAccuracy()) {
             payload["accuracy"] = location.accuracy.toDouble()
         }
+        HardwareProvider.getCurrentIpAddress(context)?.let { payload["ip_address"] = it }
         try {
             val response = configService.sendEvent(
                 "Bearer $token",
