@@ -24,6 +24,7 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.iips.launcher.R
+import com.iips.launcher.security.UrovoDevice
 import com.iips.launcher.security.pds.QrProvisioningPayloadParser
 import java.util.concurrent.Executors
 
@@ -164,9 +165,10 @@ class QrScannerActivity : AppCompatActivity() {
                 })
 
                 cameraProvider.unbindAll()
+                val cameraSelector = enrollmentCameraSelector(cameraProvider)
                 val camera = cameraProvider.bindToLifecycle(
                     this,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    cameraSelector,
                     preview,
                     imageAnalysis
                 )
@@ -217,6 +219,15 @@ class QrScannerActivity : AppCompatActivity() {
             putExtra(EXTRA_INSTITUTE_CODE, parsed.instituteCode ?: "")
         })
         finish()
+    }
+
+    private fun enrollmentCameraSelector(cameraProvider: ProcessCameraProvider): CameraSelector {
+        val hasBack = cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
+        val hasFront = cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
+        val useFront = UrovoDevice.isUrovoDevice() &&
+            UrovoDevice.preferFrontCamera(hasBackCamera = hasBack, hasFrontCamera = hasFront)
+        Log.i(TAG, "Enrollment camera urovo=${UrovoDevice.isUrovoDevice()} back=$hasBack front=$hasFront useFront=$useFront")
+        return if (useFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
     }
 
     private fun showStatus(message: String, error: Boolean) {

@@ -31,7 +31,7 @@ object NetworkModule {
         }
         return OkHttpClient.Builder()
             .addInterceptor(logging)
-            .addInterceptor(MdmErrorInterceptor())
+            .addInterceptor(MdmErrorInterceptor(context))
             .addInterceptor(DynamicBaseUrlInterceptor(context))
             .followRedirects(false)
             .followSslRedirects(false)

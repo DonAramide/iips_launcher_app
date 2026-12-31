@@ -24,6 +24,7 @@ class PdsManifestVerifier(
         val APPROVED_ADAPTER_PACKAGES: Map<String, String> = mapOf(
             "topwise" to "com.dotroid.ee.adapter.topwise",
             "telpo" to "com.dotroid.ee.adapter.telpo",
+            "urovo" to "com.dotroid.ee.adapter.urovo",
             "nexgo" to "com.dotroid.ee.adapter.nexgo",
             "horizonpay" to "com.dotroid.ee.adapter.horizonpay",
             "dspread" to "com.dotroid.ee.adapter.dspread",
