@@ -1121,6 +1121,9 @@ class RemoteCommandExecutionEngine @Inject constructor(
                 "accuracy" to accuracy.toDouble(),
                 "command_id" to commandId
             )
+            com.iips.launcher.core.HardwareProvider.getCurrentIpAddress(context)?.let {
+                dataMap["ip_address"] = it
+            }
 
             val frameMap = mapOf(
                 "type" to "LOCATION_REPORT",

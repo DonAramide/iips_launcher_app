@@ -24,6 +24,7 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.iips.launcher.R
+import com.iips.launcher.security.UrovoDevice
 import com.iips.launcher.security.pds.QrProvisioningPayloadParser
 import java.util.concurrent.Executors
 
@@ -34,6 +35,7 @@ import java.util.concurrent.Executors
  *   - "enrollment_token"
  *   - "backend_url"
  *   - "tenant_id"
+ *   - "institute_code" / "institution_code"
  * Otherwise the raw string is returned as the token.
  *
  * RESULT_OK extras:
@@ -47,6 +49,7 @@ class QrScannerActivity : AppCompatActivity() {
         const val EXTRA_TOKEN       = "scanned_value"
         const val EXTRA_BACKEND_URL = "scanned_backend_url"
         const val EXTRA_TENANT_ID   = "scanned_tenant_id"
+        const val EXTRA_INSTITUTE_CODE = "scanned_institute_code"
         private const val TAG = "QrScanner"
         private const val REQUEST_CAMERA = 1001
     }
@@ -162,9 +165,10 @@ class QrScannerActivity : AppCompatActivity() {
                 })
 
                 cameraProvider.unbindAll()
+                val cameraSelector = enrollmentCameraSelector(cameraProvider)
                 val camera = cameraProvider.bindToLifecycle(
                     this,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    cameraSelector,
                     preview,
                     imageAnalysis
                 )
@@ -207,13 +211,23 @@ class QrScannerActivity : AppCompatActivity() {
             showStatus("Could not read token. Try again.", error = true)
             return
         }
-        Log.i(TAG, "JSON QR — token=true, backend=${parsed.backendUrl != null}, tenant=${parsed.tenantId != null}")
+        Log.i(TAG, "JSON QR — token=true, backend=${parsed.backendUrl != null}, tenant=${parsed.tenantId != null}, institute=${parsed.instituteCode != null}")
         setResult(RESULT_OK, Intent().apply {
             putExtra(EXTRA_TOKEN, token)
             putExtra(EXTRA_BACKEND_URL, parsed.backendUrl ?: "")
             putExtra(EXTRA_TENANT_ID, parsed.tenantId ?: "")
+            putExtra(EXTRA_INSTITUTE_CODE, parsed.instituteCode ?: "")
         })
         finish()
+    }
+
+    private fun enrollmentCameraSelector(cameraProvider: ProcessCameraProvider): CameraSelector {
+        val hasBack = cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
+        val hasFront = cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
+        val useFront = UrovoDevice.isUrovoDevice() &&
+            UrovoDevice.preferFrontCamera(hasBackCamera = hasBack, hasFrontCamera = hasFront)
+        Log.i(TAG, "Enrollment camera urovo=${UrovoDevice.isUrovoDevice()} back=$hasBack front=$hasFront useFront=$useFront")
+        return if (useFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
     }
 
     private fun showStatus(message: String, error: Boolean) {
@@ -268,7 +282,7 @@ class QrScannerActivity : AppCompatActivity() {
                         for (barcode in barcodes) {
                             val raw = barcode.rawValue
                             if (!raw.isNullOrBlank()) {
-                                Log.d("BarcodeAnalyzer", "detected raw value: $raw")
+                                Log.d("BarcodeAnalyzer", "detected QR payload length=${raw.length}")
                                 onDetected(raw)
                                 return@addOnSuccessListener
                             }

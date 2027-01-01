@@ -111,13 +111,30 @@ abstract class GuardMobileDatabase : RoomDatabase() {
 
         fun getDatabase(context: Context): GuardMobileDatabase {
             return INSTANCE ?: synchronized(this) {
+                val decision = PersistenceDatabaseInspector.inspect(
+                    context.applicationContext,
+                    "guard_mobile_database",
+                    expectedVersion = 5,
+                    supportedFromVersions = setOf(1, 2, 3, 4),
+                )
+                PersistenceDatabaseInspector.requireOpenAllowed(decision, "guard_mobile_database")
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     GuardMobileDatabase::class.java,
                     "guard_mobile_database"
                 )
                 .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .openHelperFactory(NonDestructiveRoomOpenHelperFactory())
                 .build()
+                try {
+                    instance.openHelper.writableDatabase
+                } catch (error: Exception) {
+                    runCatching { instance.close() }
+                    throw PersistenceBlockedException(PersistenceOpenPolicy.DIAG_CORRUPT, "guard_mobile_database")
+                }
+                SqliteHeaderInspector.markInitialized(
+                    context.applicationContext.getDatabasePath("guard_mobile_database"),
+                )
                 INSTANCE = instance
                 instance
             }

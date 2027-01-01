@@ -75,8 +75,16 @@ class ComplianceGovernanceRuntime @Inject constructor(
         val resolveInfo = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
         val isDefaultLauncher = resolveInfo?.activityInfo?.packageName == context.packageName
 
+        val previouslyDeviceOwner = SecurePreferences.wasDeviceOwnerObserved(context)
+        if (isDo) {
+            SecurePreferences.setDeviceOwnerObserved(context, true)
+        }
         val failedInvariants = mutableListOf<String>()
-        if (!isDo) failedInvariants.add("DEVICE_OWNER_REVOKED")
+        if (!isDo && previouslyDeviceOwner) {
+            failedInvariants.add("DEVICE_OWNER_REVOKED")
+        } else if (!isDo) {
+            failedInvariants.add("DEVICE_OWNER_ABSENT")
+        }
         if (!isAdminActive) failedInvariants.add("ADMIN_COMPONENT_INACTIVE")
         if (!isLockTaskActive) failedInvariants.add("LOCK_TASK_ESCAPED")
         if (!isDefaultLauncher) failedInvariants.add("DEFAULT_LAUNCHER_UNMAPPED")

@@ -4,8 +4,8 @@ import androidx.room.*
 
 @Dao
 interface LocationReportDao {
-    @Query("SELECT * FROM location_reports WHERE is_synced = 0 ORDER BY timestamp ASC")
-    suspend fun getUnsyncedLocations(): List<LocationReportEntity>
+    @Query("SELECT * FROM location_reports WHERE is_synced = 0 ORDER BY rowid ASC LIMIT :limit")
+    suspend fun getUnsyncedLocations(limit: Int): List<LocationReportEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLocation(location: LocationReportEntity)
@@ -15,4 +15,7 @@ interface LocationReportDao {
 
     @Query("DELETE FROM location_reports WHERE is_synced = 1")
     suspend fun pruneSyncedLocations()
+
+    @Query("DELETE FROM location_reports WHERE rowid <= (SELECT MAX(rowid) FROM location_reports) - :keep")
+    suspend fun retainLatestLocations(keep: Int)
 }

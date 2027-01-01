@@ -27,6 +27,7 @@ class GeofenceService : Service() {
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private lateinit var locationCallback: LocationCallback
     private var locationManager: LocationManager? = null
+    private val resolverListener: (Location) -> Unit = { location -> processLocation(location) }
     private val managerListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             processLocation(location)
@@ -117,6 +118,8 @@ class GeofenceService : Service() {
                 Log.w(TAG, "Unable to listen on $provider: ${e.message}")
             }
         }
+        DeviceLocationResolver.ensureStarted(this)
+        DeviceLocationResolver.addFixListener(resolverListener)
         DeviceLocationResolver.lastKnown(this)?.let { processLocation(it) }
     }
 
@@ -238,6 +241,7 @@ class GeofenceService : Service() {
             locationManager?.removeUpdates(managerListener)
         } catch (_: Exception) {
         }
+        DeviceLocationResolver.removeFixListener(resolverListener)
         serviceScope.cancel()
     }
 }

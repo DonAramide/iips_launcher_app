@@ -27,7 +27,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import android.os.SystemClock
+import com.iips.launcher.guard.worker.LocationSyncWorker
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -48,6 +51,7 @@ class GuardLocationService : Service() {
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private lateinit var locationCallback: LocationCallback
     private var locationManager: LocationManager? = null
+    private val resolverListener: (Location) -> Unit = { location -> handleLocation(location) }
     private val managerListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             handleLocation(location)
@@ -63,9 +67,13 @@ class GuardLocationService : Service() {
     private var providerStatusReceiver: ProviderStatusReceiver? = null
     private var networkMonitor: NetworkMonitor? = null
     private var activeSessionId: String? = null
+    private val lastHandledMs = AtomicLong(0L)
+    private val lastReportMs = AtomicLong(0L)
 
     companion object {
         private const val TAG = "GuardLocationService"
+        private const val MIN_FIX_INTERVAL_MS = 15_000L
+        private const val ROUTINE_REPORT_INTERVAL_MS = 5 * 60_000L
         private const val CHANNEL_ID = "guard_location_service"
         private const val NOTIFICATION_ID = 2004
 
@@ -100,6 +108,10 @@ class GuardLocationService : Service() {
             }
         }
 
+        serviceScope.launch {
+            locationReportDao.pruneSyncedLocations()
+            locationReportDao.retainLatestLocations(LocationSyncWorker.MAX_RETAINED_LOCATIONS)
+        }
         registerProviderReceiver()
         startNetworkMonitoring()
         requestLocationUpdates()
@@ -161,6 +173,8 @@ class GuardLocationService : Service() {
                 Log.w(TAG, "Unable to listen on $provider: ${e.message}")
             }
         }
+        DeviceLocationResolver.ensureStarted(this)
+        DeviceLocationResolver.addFixListener(resolverListener)
         DeviceLocationResolver.lastKnown(this)?.let { handleLocation(it) }
     }
 
@@ -175,6 +189,10 @@ class GuardLocationService : Service() {
     }
 
     private fun handleLocation(location: Location) {
+        val now = SystemClock.elapsedRealtime()
+        val last = lastHandledMs.get()
+        if (last != 0L && now - last < MIN_FIX_INTERVAL_MS) return
+        if (!lastHandledMs.compareAndSet(last, now)) return
         Log.d(TAG, "Location received: lat=${location.latitude}, lng=${location.longitude}, acc=${location.accuracy}")
         
         val isMock = MockLocationDetector.isMockLocation(location)
@@ -203,18 +221,23 @@ class GuardLocationService : Service() {
                 null
             }
 
-            val report = LocationReportEntity(
-                id = UUID.randomUUID().toString(),
-                sessionId = sessionIdToLink,
-                latitude = location.latitude,
-                longitude = location.longitude,
-                accuracy = location.accuracy,
-                speed = location.speed,
-                timestamp = System.currentTimeMillis() / 1000,
-                isMock = isMock,
-                isSynced = false
-            )
-            locationReportDao.insertLocation(report)
+            val lastReport = lastReportMs.get()
+            if (sessionIdToLink != null || isMock || lastReport == 0L || now - lastReport >= ROUTINE_REPORT_INTERVAL_MS) {
+                lastReportMs.set(now)
+                val report = LocationReportEntity(
+                    id = UUID.randomUUID().toString(),
+                    sessionId = sessionIdToLink,
+                    latitude = location.latitude,
+                    longitude = location.longitude,
+                    accuracy = location.accuracy,
+                    speed = location.speed,
+                    timestamp = System.currentTimeMillis() / 1000,
+                    isMock = isMock,
+                    isSynced = false
+                )
+                locationReportDao.insertLocation(report)
+                locationReportDao.retainLatestLocations(LocationSyncWorker.MAX_RETAINED_LOCATIONS)
+            }
 
             if (nextState != currentState) {
                 transitionToState(nextState, "Geofence Evaluation State Shift")
@@ -304,6 +327,7 @@ class GuardLocationService : Service() {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to remove LocationManager updates: ${e.message}")
         }
+        DeviceLocationResolver.removeFixListener(resolverListener)
         providerStatusReceiver?.let {
             unregisterReceiver(it)
         }

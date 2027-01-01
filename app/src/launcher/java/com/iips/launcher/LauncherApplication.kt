@@ -36,7 +36,6 @@ class LauncherApplication : Application(), androidx.work.Configuration.Provider 
     @Inject lateinit var complianceRuntime: com.iips.launcher.convergence.ComplianceGovernanceRuntime
     @Inject lateinit var integrityRuntime: com.iips.launcher.convergence.IntegrityTrustRuntime
     @Inject lateinit var replayRuntime: com.iips.launcher.convergence.ReplayRecoveryRuntime
-    @Inject lateinit var validationSuite: com.iips.launcher.convergence.DotroidRuntimeValidationSuite
     @Inject lateinit var remoteCommandEngine: com.iips.launcher.convergence.RemoteCommandExecutionEngine
 
     override fun getWorkManagerConfiguration(): androidx.work.Configuration {
@@ -72,10 +71,6 @@ class LauncherApplication : Application(), androidx.work.Configuration.Provider 
         complianceRuntime.startMonitoring()
         integrityRuntime.startEngine()
         replayRuntime.attemptJournalDrain()
-        
-        // Execute validation harness checks to verify resilience parameters natively
-        validationSuite.runValidationSequence()
-
         // Load allowed apps with a small delay to ensure database is ready
         Handler(Looper.getMainLooper()).postDelayed({
             loadAllowedApps()

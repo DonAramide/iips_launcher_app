@@ -10,18 +10,27 @@ import com.iips.launcher.network.models.*
 object SecurePreferences {
     private const val PREFS_NAME = "launcher_secure_prefs"
 
-    fun getEncryptedPrefs(context: Context): SharedPreferences {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
+    @Volatile
+    private var cachedPrefs: SharedPreferences? = null
 
-        return EncryptedSharedPreferences.create(
-            context,
-            PREFS_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
+    fun getEncryptedPrefs(context: Context): SharedPreferences {
+        cachedPrefs?.let { return it }
+        return synchronized(this) {
+            cachedPrefs ?: run {
+                val app = context.applicationContext ?: context
+                val masterKey = MasterKey.Builder(app)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build()
+
+                EncryptedSharedPreferences.create(
+                    app,
+                    PREFS_NAME,
+                    masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                ).also { cachedPrefs = it }
+            }
+        }
     }
 
     fun getAdminPassword(context: Context): String {
@@ -32,6 +41,17 @@ object SecurePreferences {
     fun setAdminPassword(context: Context, password: String) {
         val prefs = getEncryptedPrefs(context)
         prefs.edit().putString("admin_password", password).apply()
+    }
+
+    fun getLockScreenPassword(context: Context): String? {
+        val prefs = getEncryptedPrefs(context)
+        val pw = prefs.getString("lock_screen_password", null)
+        return if (pw.isNullOrBlank()) null else pw
+    }
+
+    fun setLockScreenPassword(context: Context, password: String) {
+        val prefs = getEncryptedPrefs(context)
+        prefs.edit().putString("lock_screen_password", password).apply()
     }
 
     const val STATE_NEW = "NEW"
@@ -287,6 +307,14 @@ object SecurePreferences {
     fun getKioskModeEnabled(context: Context): Boolean {
         val prefs = getEncryptedPrefs(context)
         return prefs.getBoolean("kiosk_mode_enabled", getDevicePolicySnapshot(context)?.kioskMode ?: true)
+    }
+
+    fun wasDeviceOwnerObserved(context: Context): Boolean {
+        return getEncryptedPrefs(context).getBoolean("device_owner_observed", false)
+    }
+
+    fun setDeviceOwnerObserved(context: Context, observed: Boolean) {
+        getEncryptedPrefs(context).edit().putBoolean("device_owner_observed", observed).apply()
     }
 
     fun setKioskModeEnabled(context: Context, enabled: Boolean) {

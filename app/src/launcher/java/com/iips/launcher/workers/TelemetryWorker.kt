@@ -130,6 +130,7 @@ class TelemetryWorker @AssistedInject constructor(
             storageFreePercent = HardwareProvider.getStorageFreePercent(context),
             ramFreePercent = HardwareProvider.getRamFreePercent(context),
             cpuFreePercent = HardwareProvider.getCpuFreePercent(),
+            ipAddress = HardwareProvider.getCurrentIpAddress(context),
         )
     }
 }

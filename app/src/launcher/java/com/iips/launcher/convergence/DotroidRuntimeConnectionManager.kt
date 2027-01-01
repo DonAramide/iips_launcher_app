@@ -210,7 +210,10 @@ class DotroidRuntimeConnectionManager @Inject constructor(
             "simOperator" to simInfo.simOperator,
             "simNetworkType" to simInfo.simNetworkType,
             "simDetails" to simDetailsList
-        )
+        ).toMutableMap()
+        com.iips.launcher.core.HardwareProvider.getCurrentIpAddress(context)?.let {
+            pingMap["ip_address"] = it
+        }
 
         val success = transmitFrame(gson.toJson(pingMap))
         if (success) {
@@ -226,7 +229,11 @@ class DotroidRuntimeConnectionManager @Inject constructor(
             try {
                 val location = DeviceLocationResolver.current(context)
                 if (location != null) {
-                    transmitLocationReport(location.latitude, location.longitude, location.accuracy)
+                    transmitLocationReport(
+                        location.latitude,
+                        location.longitude,
+                        if (location.hasAccuracy()) location.accuracy else null,
+                    )
                     Log.i(TAG, "Heartbeat LOCATION_REPORT ${location.latitude},${location.longitude} provider=${location.provider}")
                 } else {
                     Log.w(TAG, "Failed to get location for heartbeat report")
@@ -239,13 +246,18 @@ class DotroidRuntimeConnectionManager @Inject constructor(
         }
     }
 
-    private fun transmitLocationReport(lat: Double, lng: Double, accuracy: Float) {
+    private fun transmitLocationReport(lat: Double, lng: Double, accuracy: Float?) {
         val reqId = "loc-hb-${System.currentTimeMillis()}"
-        val dataMap = mapOf(
+        val dataMap = mutableMapOf<String, Any>(
             "latitude" to lat,
             "longitude" to lng,
-            "accuracy" to accuracy.toDouble()
         )
+        if (accuracy != null) {
+            dataMap["accuracy"] = accuracy.toDouble()
+        }
+        com.iips.launcher.core.HardwareProvider.getCurrentIpAddress(context)?.let {
+            dataMap["ip_address"] = it
+        }
         val frameMap = mapOf(
             "type" to "LOCATION_REPORT",
             "request_id" to reqId,
@@ -334,6 +346,7 @@ class DotroidRuntimeConnectionManager @Inject constructor(
                 storageFreePercent = com.iips.launcher.core.HardwareProvider.getStorageFreePercent(context),
                 ramFreePercent = com.iips.launcher.core.HardwareProvider.getRamFreePercent(context),
                 cpuFreePercent = com.iips.launcher.core.HardwareProvider.getCpuFreePercent(),
+                ipAddress = com.iips.launcher.core.HardwareProvider.getCurrentIpAddress(context),
             )
 
             val response = configService.sendHeartbeat(

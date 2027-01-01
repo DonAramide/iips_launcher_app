@@ -156,51 +156,8 @@ object SecurityUtils {
      * Retrieves the hardware serial number of the device, with fallback options.
      */
     fun getSerialNumber(context: Context): String {
-        // Priority 1: ril.serialnumber (physical hardware serial on Samsung/RIL devices)
-        try {
-            val c = Class.forName("android.os.SystemProperties")
-            val get = c.getMethod("get", String::class.java)
-            val serial = get.invoke(c, "ril.serialnumber") as String
-            if (!serial.isNullOrBlank() && !serial.equals("unknown", ignoreCase = true)) {
-                return serial
-            }
-        } catch (e: Exception) {
-            // Ignore
-        }
+        getHardwareSerialNumber(context)?.let { return it }
 
-        // Priority 2: android.os.Build.getSerial() or Build.SERIAL
-        try {
-            val s = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                try {
-                    android.os.Build.getSerial()
-                } catch (se: SecurityException) {
-                    @Suppress("DEPRECATION")
-                    android.os.Build.SERIAL
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                android.os.Build.SERIAL
-            }
-            if (!s.isNullOrBlank() && !s.equals("unknown", ignoreCase = true)) {
-                return s
-            }
-        } catch (e: Exception) {
-            // Ignore
-        }
-
-        // Priority 3: ro.serialno
-        try {
-            val c = Class.forName("android.os.SystemProperties")
-            val get = c.getMethod("get", String::class.java)
-            val serial = get.invoke(c, "ro.serialno") as String
-            if (!serial.isNullOrBlank() && !serial.equals("unknown", ignoreCase = true)) {
-                return serial
-            }
-        } catch (e: Exception) {
-            // Ignore
-        }
-
-        // Priority 4: android_id
         try {
             val androidId = android.provider.Settings.Secure.getString(
                 context.contentResolver,
@@ -218,56 +175,101 @@ object SecurityUtils {
 
     /**
      * Retrieves only the hardware serial number of the device, returning null if it's not available.
+     * The Settings About serial and `ro.serialno` are preferred over `Build.getSerial()`, because
+     * some POS firmware reports a 16-hex identifier from `Build.getSerial()` while About shows the
+     * real serial.
      */
     fun getHardwareSerialNumber(context: Context): String? {
-        // Priority 1: ril.serialnumber (physical hardware serial on Samsung/RIL devices)
-        try {
-            val c = Class.forName("android.os.SystemProperties")
-            val get = c.getMethod("get", String::class.java)
-            val serial = get.invoke(c, "ril.serialnumber") as String
-            if (!serial.isNullOrBlank() && !serial.equals("unknown", ignoreCase = true)) {
-                return serial
-            }
-        } catch (e: Exception) {
-            // Ignore
+        // ANFU's `ro.serialno` is the board ID; the terminal SN comes from the vendor SDK.
+        if (AnfuSerialReader.isAnfuDevice()) return AnfuSerialReader.read(context)
+        // Nexgo's `ro.serialno` is the board ID; the terminal SN is published separately.
+        if (isNexgoDevice(android.os.Build.BRAND, android.os.Build.MANUFACTURER)) {
+            nexgoSerial(readSystemProperty("ro.sys.xgd.dsn"), readSystemProperty("ro.ums.manufacturer.info"))
+                ?.let { return it }
+        }
+        // Dspread hides `ro.serialno` from apps and publishes the terminal SN separately.
+        if (isDspreadDevice(android.os.Build.BRAND, android.os.Build.MANUFACTURER)) {
+            firstUsableHardwareSerial(
+                listOf(
+                    readSystemProperty("ro.product.serial"),
+                    readSystemProperty("ro.boot.serialno"),
+                    readSystemProperty("vendor.gsm.serial")?.trim()?.substringBefore(' '),
+                ),
+            )?.let { return it }
+        }
+        // NEWPOS's `ro.serialno` is the board ID; the terminal SN comes from the vendor SDK.
+        if (NewposSerialReader.isNewposDevice()) return NewposSerialReader.read(context)
+        return firstUsableHardwareSerial(hardwareSerialCandidates())
+    }
+
+    internal fun isDspreadDevice(brand: String?, manufacturer: String?): Boolean =
+        listOf(brand, manufacturer).any { it?.contains("dspread", ignoreCase = true) == true }
+
+    internal fun isNexgoDevice(brand: String?, manufacturer: String?): Boolean =
+        listOf(brand, manufacturer).any {
+            it?.contains("nexgo", ignoreCase = true) == true || it?.contains("xinguodu", ignoreCase = true) == true
         }
 
-        // Priority 2: android.os.Build.getSerial()
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                val s = android.os.Build.getSerial()
-                if (!s.isNullOrBlank() && !s.equals("unknown", ignoreCase = true)) {
-                    return s
-                }
-            }
-        } catch (e: Exception) {
-            // Ignore
-        }
+    internal fun nexgoSerial(dsn: String?, manufacturerInfo: String?): String? {
+        val listed = manufacturerInfo?.split('|')?.takeIf { it.size >= 3 && it[0].equals("XGD", true) }?.get(2)
+        return listOf(dsn, listed)
+            .map { it?.trim().orEmpty() }
+            .firstOrNull { it.matches(Regex("^[A-Za-z0-9_-]{4,64}$")) && !it.equals("unknown", ignoreCase = true) }
+    }
 
-        // Priority 3: android.os.Build.SERIAL
-        try {
-            @Suppress("DEPRECATION")
-            val s = android.os.Build.SERIAL
-            if (!s.isNullOrBlank() && !s.equals("unknown", ignoreCase = true)) {
-                return s
-            }
-        } catch (e: Exception) {
-            // Ignore
+    internal fun firstUsableHardwareSerial(candidates: List<String?>): String? {
+        for (candidate in candidates) {
+            val value = candidate?.trim().orEmpty()
+            if (value.isEmpty()) continue
+            if (value.equals("unknown", ignoreCase = true) || value.equals("unknown_serial", ignoreCase = true)) continue
+            if (value.equals("0123456789ABCDEF", ignoreCase = true)) continue
+            if (value.matches(Regex("^[0-9a-fA-F]{16}$"))) continue
+            return value
         }
-
-        // Priority 4: ro.serialno
-        try {
-            val c = Class.forName("android.os.SystemProperties")
-            val get = c.getMethod("get", String::class.java)
-            val serial = get.invoke(c, "ro.serialno") as String
-            if (!serial.isNullOrBlank() && !serial.equals("unknown", ignoreCase = true)) {
-                return serial
-            }
-        } catch (e: Exception) {
-            // Ignore
-        }
-
         return null
+    }
+
+    private fun hardwareSerialCandidates(): List<String?> {
+        return listOf(
+            readSystemProperty("ro.serialno"),
+            readSystemProperty("dev.serialno"),
+            readSystemProperty("ril.serialnumber"),
+            readBuildSerial(),
+            readLegacyBuildSerial(),
+        )
+    }
+
+    private fun readSystemProperty(key: String): String? {
+        return try {
+            val c = Class.forName("android.os.SystemProperties")
+            val get = c.getMethod("get", String::class.java)
+            get.invoke(c, key) as? String
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun readBuildSerial(): String? {
+        return try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                android.os.Build.getSerial()
+            } else {
+                readLegacyBuildSerial()
+            }
+        } catch (_: SecurityException) {
+            readLegacyBuildSerial()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun readLegacyBuildSerial(): String? {
+        return try {
+            @Suppress("DEPRECATION")
+            android.os.Build.SERIAL
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**
@@ -277,7 +279,11 @@ object SecurityUtils {
      */
     suspend fun getHardwareSerialNumberWithRetry(context: Context): String {
         repeat(SERIAL_RETRY_ATTEMPTS) { attempt ->
-            val serial = getHardwareSerialNumber(context)
+            val serial = if (AnfuSerialReader.isAnfuDevice() || NewposSerialReader.isNewposDevice()) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { getHardwareSerialNumber(context) }
+            } else {
+                getHardwareSerialNumber(context)
+            }
             if (!serial.isNullOrBlank()) {
                 return serial
             }

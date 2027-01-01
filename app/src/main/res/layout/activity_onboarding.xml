@@ -326,6 +326,17 @@
                             android:layout_height="wrap_content"
                             android:inputType="textPassword" />
                     </com.google.android.material.textfield.TextInputLayout>
+
+                    <TextView
+                        android:id="@+id/tv_setup_error"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:background="#FDECEC"
+                        android:padding="12dp"
+                        android:textColor="#B3261E"
+                        android:textSize="15sp"
+                        android:visibility="gone" />
                 </LinearLayout>
             </ScrollView>
 

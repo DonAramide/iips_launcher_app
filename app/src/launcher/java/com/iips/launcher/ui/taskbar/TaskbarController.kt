@@ -189,6 +189,11 @@ class TaskbarController(
             }
         }
 
+        popupView.findViewById<View>(R.id.popup_lock_screen).setOnClickListener {
+            popup.dismiss()
+            showLockScreen()
+        }
+
         // Position: above the anchor icon, aligned to its left edge
         val anchorLoc = IntArray(2)
         anchor.getLocationOnScreen(anchorLoc)
@@ -203,6 +208,16 @@ class TaskbarController(
             anchorLoc[0] + offsetX,
             anchorLoc[1] + offsetY
         )
+    }
+
+    /**
+     * Shows the full-screen lock screen dialog.
+     * The user must enter the lock password, or the recovery code, to dismiss it.
+     */
+    private fun showLockScreen() {
+        if (activity.supportFragmentManager.findFragmentByTag(com.iips.launcher.ui.LockScreenDialogFragment.TAG) != null) return
+        com.iips.launcher.ui.LockScreenDialogFragment.newInstance()
+            .show(activity.supportFragmentManager, com.iips.launcher.ui.LockScreenDialogFragment.TAG)
     }
 
     private fun showSendManagerMessageDialog() {

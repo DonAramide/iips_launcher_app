@@ -84,6 +84,7 @@ class AdminActivity : AppCompatActivity() {
 
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
         menuInflater.inflate(R.menu.menu_admin, menu)
+        menu?.findItem(R.id.action_gps_diagnostics)?.isVisible = com.iips.launcher.BuildConfig.DEBUG
         return true
     }
 
@@ -95,6 +96,14 @@ class AdminActivity : AppCompatActivity() {
             }
             R.id.action_settings -> {
                 showChangePasswordDialog()
+                true
+            }
+            R.id.action_gps_diagnostics -> {
+                if (com.iips.launcher.BuildConfig.DEBUG) {
+                    startActivity(
+                        Intent().setClassName(packageName, "com.iips.launcher.location.GpsDiagnosticActivity"),
+                    )
+                }
                 true
             }
             else -> super.onOptionsItemSelected(item)

@@ -54,12 +54,18 @@ class OnboardingActivity : AppCompatActivity() {
             val token      = result.data?.getStringExtra(QrScannerActivity.EXTRA_TOKEN)
             val backendUrl = result.data?.getStringExtra(QrScannerActivity.EXTRA_BACKEND_URL)
             val tenantId   = result.data?.getStringExtra(QrScannerActivity.EXTRA_TENANT_ID)
+            val instituteCode = result.data?.getStringExtra(QrScannerActivity.EXTRA_INSTITUTE_CODE)
 
             if (!token.isNullOrBlank()) {
                 val inputEnrollmentToken = findViewById<TextInputEditText>(R.id.input_enrollment_token)
                 inputEnrollmentToken.setText(token.trim())
                 inputEnrollmentToken.setSelection(token.trim().length)
                 Toast.makeText(this, "Token populated from QR", Toast.LENGTH_SHORT).show()
+            }
+            if (!instituteCode.isNullOrBlank()) {
+                val normalized = instituteCode.trim().uppercase()
+                findViewById<TextInputEditText>(R.id.input_agent_code).setText(normalized)
+                SecurePreferences.setAgentCode(this, normalized)
             }
             if (!backendUrl.isNullOrBlank()) {
                 val normalized = com.iips.launcher.policy.DeviceAdminReceiver.normalizeBackendUrl(backendUrl)
@@ -154,6 +160,9 @@ class OnboardingActivity : AppCompatActivity() {
         val inputPassword = findViewById<TextInputEditText>(R.id.input_admin_password)
         val inputConfirm = findViewById<TextInputEditText>(R.id.input_confirm_password)
         val inputAgentCode = findViewById<TextInputEditText>(R.id.input_agent_code)
+        SecurePreferences.getAgentCode(this)?.trim()?.takeIf { it.isNotEmpty() }?.let { stored ->
+            inputAgentCode.setText(stored)
+        }
 
         val enrollmentTokenLayout = findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.enrollment_token_layout)
         enrollmentTokenLayout.setEndIconOnClickListener {
@@ -162,6 +171,7 @@ class OnboardingActivity : AppCompatActivity() {
 
         btnContinue.setOnClickListener {
             android.util.Log.i("OnboardingActivity", "CONTINUE clicked (setup step)")
+            findViewById<TextView>(R.id.tv_setup_error).visibility = View.GONE
             // Prefer non-empty field (QR/manual). Otherwise use securely imported
             // EncryptedSharedPreferences token so the secret need not appear on-screen
             // after Stage 2.5D.2 file handoff.
@@ -259,7 +269,14 @@ class OnboardingActivity : AppCompatActivity() {
                 withContext(Dispatchers.Main) {
                     actionButton?.isEnabled = true
                     actionButton?.text = "Continue"
-                    Toast.makeText(this@OnboardingActivity, "Registration failed: ${e.message}", Toast.LENGTH_LONG).show()
+                    val friendly = com.iips.launcher.security.pds.EnrollmentUserMessage.from(e)
+                    val errorView = findViewById<TextView>(R.id.tv_setup_error)
+                    errorView.text = friendly
+                    errorView.visibility = View.VISIBLE
+                    findViewById<android.widget.ScrollView>(R.id.setup_scroll).post {
+                        findViewById<android.widget.ScrollView>(R.id.setup_scroll).fullScroll(View.FOCUS_DOWN)
+                    }
+                    Toast.makeText(this@OnboardingActivity, friendly, Toast.LENGTH_LONG).show()
                 }
             }
         }

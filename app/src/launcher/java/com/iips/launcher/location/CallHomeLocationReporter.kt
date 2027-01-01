@@ -2,6 +2,7 @@ package com.iips.launcher.location
 
 import android.content.Context
 import android.util.Log
+import com.iips.launcher.core.HardwareProvider
 import com.iips.launcher.network.ConfigService
 import com.iips.launcher.network.models.MdmEventRequest
 import com.iips.launcher.storage.SecurePreferences
@@ -40,14 +41,17 @@ object CallHomeLocationReporter {
             Log.w(TAG, "HTTP call-home has no current location")
             return
         }
-        val payload = mapOf(
+        val payload = mutableMapOf<String, Any>(
             "latitude" to location.latitude,
             "longitude" to location.longitude,
             "lat" to location.latitude,
             "lng" to location.longitude,
-            "accuracy" to location.accuracy.toDouble(),
-            "provider" to (location.provider ?: "location_manager"),
+            "provider" to (location.provider ?: "gps"),
         )
+        if (location.hasAccuracy()) {
+            payload["accuracy"] = location.accuracy.toDouble()
+        }
+        HardwareProvider.getCurrentIpAddress(context)?.let { payload["ip_address"] = it }
         try {
             val response = configService.sendEvent(
                 "Bearer $token",

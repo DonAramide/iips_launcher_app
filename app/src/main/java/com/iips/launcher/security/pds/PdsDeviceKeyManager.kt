@@ -11,6 +11,7 @@ import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.Signature
+import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
 
@@ -32,6 +33,7 @@ class PdsDeviceKeyManager(
     companion object {
         const val DEFAULT_DEVICE_KEY_ALIAS = "pds_device_key_v1"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val ATTESTATION_EXTENSION_OID = "1.3.6.1.4.1.11129.2.1.17"
 
         fun sha256Bytes(input: ByteArray): ByteArray {
             return MessageDigest.getInstance("SHA-256").digest(input)
@@ -85,7 +87,7 @@ class PdsDeviceKeyManager(
      */
     override fun generateBoundToAttestationChallenge(attestationChallengeBytes: ByteArray) {
         bindOrGenerate(attestationChallengeBytes) {
-            generateKeyPairInternal(attestationChallengeBytes, useStrongBox = false)
+            generateAttestedThenHardwareKey(attestationChallengeBytes, preferStrongBox = false)
         }
     }
 
@@ -93,15 +95,10 @@ class PdsDeviceKeyManager(
         bindOrGenerate(attestationChallengeBytes) {
             val hasStrongBox = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
                 context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
-            if (hasStrongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                try {
-                    generateKeyPairInternal(attestationChallengeBytes, useStrongBox = true)
-                } catch (_: Exception) {
-                    generateKeyPairInternal(attestationChallengeBytes, useStrongBox = false)
-                }
-            } else {
-                generateKeyPairInternal(attestationChallengeBytes, useStrongBox = false)
-            }
+            generateAttestedThenHardwareKey(
+                attestationChallengeBytes,
+                preferStrongBox = hasStrongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P,
+            )
         }
     }
 
@@ -192,9 +189,14 @@ class PdsDeviceKeyManager(
 
     override fun attestationChainB64(): List<String> {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        return ks.getCertificateChain(keyAlias)?.map {
-            Base64.getEncoder().encodeToString(it.encoded)
-        } ?: emptyList()
+        val chain = ks.getCertificateChain(keyAlias) ?: return emptyList()
+        val leaf = chain.firstOrNull() as? X509Certificate ?: return emptyList()
+        // A Keystore key created without attestation still has a self-signed
+        // certificate. That certificate is not an attestation chain.
+        if (chain.size < 2 || leaf.getExtensionValue(ATTESTATION_EXTENSION_OID) == null) {
+            return emptyList()
+        }
+        return chain.map { Base64.getEncoder().encodeToString(it.encoded) }
     }
 
     override fun isStrongBoxBacked(): Boolean = inspectHardwareBacking().isStrongBox
@@ -270,7 +272,43 @@ class PdsDeviceKeyManager(
         return PdsCanonicalCommandEnvelope.toBase64Url(derSig)
     }
 
-    private fun generateKeyPairInternal(challengeBytes: ByteArray, useStrongBox: Boolean) {
+    /**
+     * Prefer an attested Android Keystore key. Some terminals can keep the
+     * private key in secure hardware and still refuse attestation. In that
+     * case generate the same hardware key without a challenge and report no
+     * certificate chain. Quasar must not treat that key as hardware-attested.
+     */
+    private fun generateAttestedThenHardwareKey(challengeBytes: ByteArray, preferStrongBox: Boolean) {
+        var attestedFailure: Exception? = null
+        if (preferStrongBox) {
+            try {
+                generateKeyPairInternal(challengeBytes, useStrongBox = true, attest = true)
+                return
+            } catch (e: Exception) {
+                attestedFailure = e
+                deleteAliasIfPresent()
+            }
+        }
+        try {
+            generateKeyPairInternal(challengeBytes, useStrongBox = false, attest = true)
+            return
+        } catch (e: Exception) {
+            attestedFailure = e
+            deleteAliasIfPresent()
+        }
+        try {
+            generateKeyPairInternal(challengeBytes, useStrongBox = false, attest = false)
+        } catch (plainFailure: Exception) {
+            attestedFailure?.let { plainFailure.addSuppressed(it) }
+            throw plainFailure
+        }
+    }
+
+    private fun generateKeyPairInternal(
+        challengeBytes: ByteArray,
+        useStrongBox: Boolean,
+        attest: Boolean,
+    ) {
         val kpg = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, ANDROID_KEYSTORE)
         val builder = KeyGenParameterSpec.Builder(
             keyAlias,
@@ -280,7 +318,9 @@ class PdsDeviceKeyManager(
             .setDigests(KeyProperties.DIGEST_SHA256)
             .setUserAuthenticationRequired(false)
 
-        builder.setAttestationChallenge(challengeBytes)
+        if (attest) {
+            builder.setAttestationChallenge(challengeBytes)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             builder.setUnlockedDeviceRequired(false)
             if (useStrongBox) {
@@ -289,6 +329,13 @@ class PdsDeviceKeyManager(
         }
         kpg.initialize(builder.build())
         kpg.generateKeyPair()
+    }
+
+    private fun deleteAliasIfPresent() {
+        val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        if (ks.containsAlias(keyAlias)) {
+            ks.deleteEntry(keyAlias)
+        }
     }
 
     private fun persistBoundChallengeHash(hashHex: String) {

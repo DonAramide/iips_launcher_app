@@ -60,6 +60,7 @@ data class HeartbeatRequest(
     @SerializedName("storage_free_percent") val storageFreePercent: Int? = null,
     @SerializedName("ram_free_percent") val ramFreePercent: Int? = null,
     @SerializedName("cpu_free_percent") val cpuFreePercent: Int? = null,
+    @SerializedName("ip_address") val ipAddress: String? = null,
 )
 
 data class LocationInfo(

@@ -160,7 +160,9 @@ class PathAAckPendingStore @Inject constructor(
         transform: (List<PathAAckPendingQueue.Record>) -> List<PathAAckPendingQueue.Record>
     ): Boolean = synchronized(lock) {
         if (isCorruptFlagSet()) return false
-        val next = transform(loadUnlockedOkOrEmpty())
+        val existing = loadUnlockedOkOrEmpty()
+        val next = transform(existing)
+        if (next == existing && !isCorruptFlagSet()) return true
         return writeEnvelopeUnlocked(next)
     }
 
@@ -179,6 +181,7 @@ class PathAAckPendingStore @Inject constructor(
         if (isCorruptFlagSet()) return false
         val existing = loadUnlockedOkOrEmpty()
         val next = PathAAckPendingQueue.reconcileAfterProcessStart(existing)
+        if (next == existing && !isCorruptFlagSet()) return true
         return writeEnvelopeUnlocked(next)
     }
 
